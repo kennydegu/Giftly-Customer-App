@@ -1,0 +1,27 @@
+kind = "mobile"
+previewPath = "/"
+title = "GiftBite"
+version = "1.0.0"
+id = "artifacts/giftbite"
+router = "expo-domain"
+
+[[integratedSkills]]
+name = "expo"
+version = "1.0.0"
+
+[[services]]
+ensurePreviewReachable = "/status"
+name = "expo"
+paths = [ "/" ]
+localPort = 25854
+
+[services.development]
+run = "pnpm --filter @workspace/giftbite run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/giftbite", "run", "build" ]
+run = [ "pnpm", "--filter", "@workspace/giftbite", "run", "serve" ]
+
+[services.env]
+PORT = "25854"
+BASE_PATH = "/"

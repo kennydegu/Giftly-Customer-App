@@ -1,0 +1,33 @@
+CORE USER FLOWS
+Flow 1 — The Gifter (Sender)
+	1.	User creates an account or logs in (phone number or email + social login)
+	2.	User selects a city and enters a zip code to browse local restaurants
+	3.	User browses a list of participating restaurants with filtering options (cuisine type, price range, distance, occasion type)
+	4.	User taps into a restaurant and browses its full menu including food items, drinks, desserts, and specials
+	5.	User selects one or more items to gift
+	6.	User is shown an order summary with:
+	∙	Item(s) selected
+	∙	Subtotal
+	∙	Convenience fee (shown as a percentage, e.g. 8–12%)
+	∙	Total charge
+	7.	User enters the recipient’s phone number and an optional personal message or occasion tag (Birthday, Congratulations, Just Because, etc.)
+	8.	User optionally records or uploads a short video/voice message or selects a pre-made animated greeting card
+	9.	User completes payment via credit/debit card, Apple Pay, or Google Pay
+	10.	Gift is sent — recipient receives an SMS notification
+Flow 2 — Tab Coverage (Live Dining Gift)
+	1.	Gifter selects “Cover a Tab” from the home screen
+	2.	Gifter searches for the restaurant by name, city, or zip code
+	3.	Gifter inputs the check/tab number as provided by the restaurant or the recipient
+	4.	Gifter sets a dollar amount to contribute (partial tab cover) or selects “Cover Full Tab”
+	5.	Gifter adds a personal message and completes payment
+	6.	Restaurant is notified via their merchant dashboard or POS integration
+	7.	Recipient is notified via SMS that their tab has been covered
+Flow 3 — The Recipient
+	1.	Recipient receives an SMS: ”[Name] just sent you a gift at [Restaurant Name]! Download GiftBite to redeem it.”
+	2.	Recipient downloads the app (deep link takes them directly to their gift)
+	3.	Recipient creates a lightweight account (phone number verification only — frictionless)
+	4.	Recipient sees an animated gift reveal screen showing who sent it, the message, and the item(s)
+	5.	Recipient taps “Redeem” which generates a unique QR code
+	6.	Recipient shows QR code to restaurant staff or scans at a kiosk
+	7.	Redemption is confirmed and the gift is marked as used in both users’ histories
+	8.	Recipient is prompted to send a “Thank You” reaction back to the gifter (emoji, short message, or selfie)

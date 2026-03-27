@@ -1,0 +1,507 @@
+import React, { useState } from "react";
+import {
+  View,
+  Text,
+  StyleSheet,
+  ScrollView,
+  TouchableOpacity,
+  TextInput,
+  Image,
+  Platform,
+  ActivityIndicator,
+  Alert,
+} from "react-native";
+import { router } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Ionicons } from "@expo/vector-icons";
+import { Colors } from "@/constants/colors";
+import { useApp } from "@/context/AppContext";
+import * as Haptics from "expo-haptics";
+
+const OCCASIONS = [
+  "Birthday", "Anniversary", "Congrats", "Thank You",
+  "Just Because", "Get Well", "Holiday", "Graduation",
+];
+
+export default function GiftBuilderScreen() {
+  const insets = useSafeAreaInsets();
+  const { cart, cartRestaurantId, removeFromCart, updateCartQuantity, clearCart, apiGet, apiPost, user } = useApp();
+  const [recipientPhone, setRecipientPhone] = useState("");
+  const [recipientName, setRecipientName] = useState("");
+  const [message, setMessage] = useState("");
+  const [occasion, setOccasion] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [restaurantData, setRestaurantData] = useState<any>(null);
+
+  React.useEffect(() => {
+    if (cartRestaurantId) {
+      apiGet(`/restaurants/${cartRestaurantId}`).then((d) => setRestaurantData(d));
+    }
+  }, [cartRestaurantId]);
+
+  const subtotal = cart.reduce((s, i) => s + i.price * i.quantity, 0);
+  const fee = subtotal * 0.1;
+  const total = subtotal + fee;
+
+  const formatPhone = (text: string) => {
+    const cleaned = text.replace(/\D/g, "");
+    if (cleaned.length <= 3) return cleaned;
+    if (cleaned.length <= 6) return `(${cleaned.slice(0, 3)}) ${cleaned.slice(3)}`;
+    return `(${cleaned.slice(0, 3)}) ${cleaned.slice(3, 6)}-${cleaned.slice(6, 10)}`;
+  };
+
+  const getE164 = () => {
+    const digits = recipientPhone.replace(/\D/g, "");
+    return `+1${digits}`;
+  };
+
+  const handleCheckout = async () => {
+    const digits = recipientPhone.replace(/\D/g, "");
+    if (digits.length !== 10) {
+      Alert.alert("Missing info", "Please enter a valid recipient phone number");
+      return;
+    }
+    if (!user) {
+      Alert.alert("Sign in required", "Please sign in to send a gift");
+      router.push("/(auth)/login");
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const giftData = {
+        restaurantId: cartRestaurantId,
+        recipientPhone: getE164(),
+        recipientName: recipientName || undefined,
+        message: message || undefined,
+        occasion: occasion || undefined,
+        items: cart.map((i) => ({ menuItemId: i.menuItemId, quantity: i.quantity })),
+      };
+
+      const result = await apiPost("/gifts", giftData);
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      router.replace({ pathname: "/checkout", params: { giftId: result.gift?.id } });
+    } catch (e: any) {
+      Alert.alert("Error", e.message || "Failed to create gift");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const topPad = insets.top + (Platform.OS === "web" ? 67 : 0);
+
+  if (cart.length === 0) {
+    return (
+      <View style={[styles.container, { paddingTop: topPad + 20 }]}>
+        <View style={styles.empty}>
+          <Ionicons name="gift-outline" size={56} color={Colors.light.textMuted} />
+          <Text style={styles.emptyTitle}>Your gift is empty</Text>
+          <Text style={styles.emptySubtitle}>Go browse a restaurant and add items</Text>
+          <TouchableOpacity style={styles.browseBtn} onPress={() => router.back()}>
+            <Text style={styles.browseBtnText}>Browse Restaurants</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+    );
+  }
+
+  return (
+    <View style={styles.container}>
+      <ScrollView showsVerticalScrollIndicator={false}>
+        {/* Header */}
+        <View style={[styles.header, { paddingTop: topPad + 16 }]}>
+          <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
+            <Ionicons name="arrow-back" size={24} color={Colors.light.text} />
+          </TouchableOpacity>
+          <Text style={styles.headerTitle}>Build Your Gift</Text>
+        </View>
+
+        {/* Restaurant banner */}
+        {restaurantData?.restaurant && (
+          <View style={styles.restaurantBanner}>
+            <Ionicons name="restaurant" size={18} color={Colors.primary} />
+            <Text style={styles.restaurantBannerText}>{restaurantData.restaurant.name}</Text>
+          </View>
+        )}
+
+        {/* Items */}
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Gift Items</Text>
+          {cart.map((item) => (
+            <View key={item.menuItemId} style={styles.cartItem}>
+              {item.photo && (
+                <Image source={{ uri: item.photo }} style={styles.cartItemImage} resizeMode="cover" />
+              )}
+              <View style={{ flex: 1 }}>
+                <Text style={styles.cartItemName}>{item.name}</Text>
+                <Text style={styles.cartItemPrice}>${(item.price * item.quantity).toFixed(2)}</Text>
+              </View>
+              <View style={styles.qtyControls}>
+                <TouchableOpacity
+                  style={styles.qtyBtn}
+                  onPress={() => {
+                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                    if (item.quantity <= 1) removeFromCart(item.menuItemId);
+                    else updateCartQuantity(item.menuItemId, item.quantity - 1);
+                  }}
+                >
+                  <Ionicons name={item.quantity <= 1 ? "trash-outline" : "remove"} size={16} color={item.quantity <= 1 ? Colors.error : Colors.light.text} />
+                </TouchableOpacity>
+                <Text style={styles.qtyValue}>{item.quantity}</Text>
+                <TouchableOpacity
+                  style={styles.qtyBtn}
+                  onPress={() => {
+                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                    updateCartQuantity(item.menuItemId, item.quantity + 1);
+                  }}
+                >
+                  <Ionicons name="add" size={16} color={Colors.light.text} />
+                </TouchableOpacity>
+              </View>
+            </View>
+          ))}
+
+          <TouchableOpacity
+            style={styles.addMoreBtn}
+            onPress={() => router.back()}
+          >
+            <Ionicons name="add-circle-outline" size={18} color={Colors.primary} />
+            <Text style={styles.addMoreText}>Add more items</Text>
+          </TouchableOpacity>
+        </View>
+
+        {/* Recipient */}
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Who is this for?</Text>
+          <View style={styles.inputGroup}>
+            <Text style={styles.inputLabel}>Recipient's Phone *</Text>
+            <View style={styles.phoneRow}>
+              <Text style={styles.countryCode}>+1</Text>
+              <TextInput
+                style={styles.input}
+                value={recipientPhone}
+                onChangeText={(t) => setRecipientPhone(formatPhone(t))}
+                placeholder="(555) 000-0000"
+                placeholderTextColor={Colors.light.textMuted}
+                keyboardType="phone-pad"
+                maxLength={14}
+              />
+            </View>
+          </View>
+          <View style={styles.inputGroup}>
+            <Text style={styles.inputLabel}>Recipient's Name (optional)</Text>
+            <TextInput
+              style={[styles.input, styles.inputFull]}
+              value={recipientName}
+              onChangeText={setRecipientName}
+              placeholder="Their first name"
+              placeholderTextColor={Colors.light.textMuted}
+              autoCapitalize="words"
+            />
+          </View>
+        </View>
+
+        {/* Occasion */}
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Occasion</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+            {OCCASIONS.map((o) => (
+              <TouchableOpacity
+                key={o}
+                style={[styles.occasionPill, occasion === o && styles.occasionPillActive]}
+                onPress={() => {
+                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                  setOccasion(o === occasion ? "" : o);
+                }}
+              >
+                <Text style={[styles.occasionText, occasion === o && styles.occasionTextActive]}>{o}</Text>
+              </TouchableOpacity>
+            ))}
+          </ScrollView>
+        </View>
+
+        {/* Message */}
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Personal Message</Text>
+          <TextInput
+            style={styles.messageInput}
+            value={message}
+            onChangeText={setMessage}
+            placeholder="Write something heartfelt..."
+            placeholderTextColor={Colors.light.textMuted}
+            multiline
+            numberOfLines={4}
+            textAlignVertical="top"
+            maxLength={280}
+          />
+          <Text style={styles.charCount}>{message.length}/280</Text>
+        </View>
+
+        {/* Price breakdown */}
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Summary</Text>
+          <View style={styles.priceCard}>
+            <View style={styles.priceRow}>
+              <Text style={styles.priceLabel}>Items subtotal</Text>
+              <Text style={styles.priceValue}>${subtotal.toFixed(2)}</Text>
+            </View>
+            <View style={styles.priceRow}>
+              <Text style={styles.priceLabel}>Convenience fee (10%)</Text>
+              <Text style={styles.priceValue}>${fee.toFixed(2)}</Text>
+            </View>
+            <View style={[styles.priceRow, styles.priceTotalRow]}>
+              <Text style={styles.priceTotal}>Total</Text>
+              <Text style={styles.priceTotalValue}>${total.toFixed(2)}</Text>
+            </View>
+          </View>
+        </View>
+
+        <View style={{ height: 120 }} />
+      </ScrollView>
+
+      {/* CTA */}
+      <View style={[styles.cta, { paddingBottom: insets.bottom + (Platform.OS === "web" ? 34 : 16) }]}>
+        <TouchableOpacity style={styles.ctaBtn} onPress={handleCheckout} disabled={loading} activeOpacity={0.9}>
+          {loading ? (
+            <ActivityIndicator color="#fff" />
+          ) : (
+            <>
+              <Ionicons name="card-outline" size={20} color="#fff" />
+              <Text style={styles.ctaBtnText}>Proceed to Payment · ${total.toFixed(2)}</Text>
+            </>
+          )}
+        </TouchableOpacity>
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1, backgroundColor: Colors.light.background },
+  header: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 20,
+    paddingBottom: 16,
+    gap: 12,
+  },
+  backBtn: { padding: 4 },
+  headerTitle: {
+    fontSize: 22,
+    fontFamily: "Inter_700Bold",
+    color: Colors.light.text,
+  },
+  restaurantBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: Colors.primary + "12",
+    paddingHorizontal: 20,
+    paddingVertical: 10,
+  },
+  restaurantBannerText: {
+    fontSize: 14,
+    fontFamily: "Inter_600SemiBold",
+    color: Colors.primary,
+  },
+  section: {
+    paddingHorizontal: 20,
+    paddingVertical: 20,
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.light.border,
+  },
+  sectionTitle: {
+    fontSize: 18,
+    fontFamily: "Inter_700Bold",
+    color: Colors.light.text,
+    marginBottom: 14,
+  },
+  cartItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.light.border,
+  },
+  cartItemImage: {
+    width: 52,
+    height: 52,
+    borderRadius: 10,
+  },
+  cartItemName: {
+    fontSize: 15,
+    fontFamily: "Inter_600SemiBold",
+    color: Colors.light.text,
+    marginBottom: 4,
+  },
+  cartItemPrice: {
+    fontSize: 14,
+    fontFamily: "Inter_500Medium",
+    color: Colors.light.textSecondary,
+  },
+  qtyControls: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  qtyBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: Colors.light.surface,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    borderColor: Colors.light.border,
+  },
+  qtyValue: {
+    fontSize: 16,
+    fontFamily: "Inter_700Bold",
+    color: Colors.light.text,
+    minWidth: 20,
+    textAlign: "center",
+  },
+  addMoreBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingTop: 12,
+  },
+  addMoreText: {
+    fontSize: 14,
+    fontFamily: "Inter_600SemiBold",
+    color: Colors.primary,
+  },
+  inputGroup: { marginBottom: 12 },
+  inputLabel: {
+    fontSize: 13,
+    fontFamily: "Inter_600SemiBold",
+    color: Colors.light.textSecondary,
+    marginBottom: 8,
+    textTransform: "uppercase",
+    letterSpacing: 0.5,
+  },
+  phoneRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: Colors.light.card,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: Colors.light.border,
+    paddingHorizontal: 16,
+    height: 52,
+    gap: 10,
+  },
+  countryCode: {
+    fontSize: 16,
+    fontFamily: "Inter_600SemiBold",
+    color: Colors.light.text,
+  },
+  input: {
+    flex: 1,
+    fontSize: 16,
+    fontFamily: "Inter_500Medium",
+    color: Colors.light.text,
+  },
+  inputFull: {
+    backgroundColor: Colors.light.card,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: Colors.light.border,
+    paddingHorizontal: 16,
+    height: 52,
+    flex: undefined,
+    width: "100%",
+  },
+  occasionPill: {
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: Colors.light.border,
+    backgroundColor: Colors.light.card,
+  },
+  occasionPillActive: { backgroundColor: Colors.primary, borderColor: Colors.primary },
+  occasionText: {
+    fontSize: 13,
+    fontFamily: "Inter_500Medium",
+    color: Colors.light.textSecondary,
+  },
+  occasionTextActive: { color: "#fff" },
+  messageInput: {
+    backgroundColor: Colors.light.card,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: Colors.light.border,
+    padding: 16,
+    fontSize: 15,
+    fontFamily: "Inter_400Regular",
+    color: Colors.light.text,
+    height: 120,
+    lineHeight: 22,
+  },
+  charCount: {
+    fontSize: 12,
+    fontFamily: "Inter_400Regular",
+    color: Colors.light.textMuted,
+    textAlign: "right",
+    marginTop: 6,
+  },
+  priceCard: {
+    backgroundColor: Colors.light.card,
+    borderRadius: 16,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: Colors.light.border,
+    gap: 10,
+  },
+  priceRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
+  priceLabel: { fontSize: 15, fontFamily: "Inter_400Regular", color: Colors.light.textSecondary },
+  priceValue: { fontSize: 15, fontFamily: "Inter_600SemiBold", color: Colors.light.text },
+  priceTotalRow: {
+    borderTopWidth: 1,
+    borderTopColor: Colors.light.border,
+    paddingTop: 12,
+    marginTop: 2,
+  },
+  priceTotal: { fontSize: 17, fontFamily: "Inter_700Bold", color: Colors.light.text },
+  priceTotalValue: { fontSize: 20, fontFamily: "Inter_700Bold", color: Colors.primary },
+  cta: {
+    position: "absolute",
+    bottom: 0,
+    left: 0,
+    right: 0,
+    paddingHorizontal: 20,
+    paddingTop: 16,
+    backgroundColor: Colors.light.background,
+    borderTopWidth: 1,
+    borderTopColor: Colors.light.border,
+  },
+  ctaBtn: {
+    backgroundColor: Colors.primary,
+    borderRadius: 16,
+    paddingVertical: 18,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 10,
+    shadowColor: Colors.primary,
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.3,
+    shadowRadius: 12,
+    elevation: 6,
+  },
+  ctaBtnText: { fontSize: 17, fontFamily: "Inter_700Bold", color: "#fff" },
+  empty: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12, paddingTop: 80 },
+  emptyTitle: { fontSize: 22, fontFamily: "Inter_700Bold", color: Colors.light.text },
+  emptySubtitle: { fontSize: 15, fontFamily: "Inter_400Regular", color: Colors.light.textSecondary },
+  browseBtn: {
+    backgroundColor: Colors.primary,
+    borderRadius: 14,
+    paddingVertical: 14,
+    paddingHorizontal: 28,
+    marginTop: 8,
+  },
+  browseBtnText: { fontSize: 15, fontFamily: "Inter_600SemiBold", color: "#fff" },
+});

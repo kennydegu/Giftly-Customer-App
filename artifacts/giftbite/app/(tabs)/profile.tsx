@@ -1,0 +1,335 @@
+import React from "react";
+import {
+  View,
+  Text,
+  StyleSheet,
+  ScrollView,
+  TouchableOpacity,
+  Platform,
+  Alert,
+} from "react-native";
+import { router } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useBottomTabBarHeight } from "@react-navigation/bottom-tabs";
+import { Ionicons } from "@expo/vector-icons";
+import { Colors } from "@/constants/colors";
+import { useApp } from "@/context/AppContext";
+import * as Haptics from "expo-haptics";
+
+function MenuItem({ icon, label, subtitle, onPress, danger = false }: {
+  icon: string; label: string; subtitle?: string; onPress: () => void; danger?: boolean;
+}) {
+  return (
+    <TouchableOpacity style={styles.menuItem} onPress={onPress} activeOpacity={0.8}>
+      <View style={[styles.menuIconBg, danger && styles.menuIconBgDanger]}>
+        <Ionicons name={icon as any} size={20} color={danger ? Colors.error : Colors.light.textSecondary} />
+      </View>
+      <View style={{ flex: 1 }}>
+        <Text style={[styles.menuLabel, danger && { color: Colors.error }]}>{label}</Text>
+        {subtitle && <Text style={styles.menuSubtitle}>{subtitle}</Text>}
+      </View>
+      <Ionicons name="chevron-forward" size={18} color={Colors.light.border} />
+    </TouchableOpacity>
+  );
+}
+
+export default function ProfileScreen() {
+  const insets = useSafeAreaInsets();
+  const tabBarHeight = useBottomTabBarHeight();
+  const { user, logout } = useApp();
+  const topPad = insets.top + (Platform.OS === "web" ? 67 : 0);
+
+  if (!user) {
+    return (
+      <View style={[styles.container, { paddingTop: topPad + 20 }]}>
+        <View style={styles.signedOut}>
+          <View style={styles.avatarLarge}>
+            <Ionicons name="person" size={48} color={Colors.light.textMuted} />
+          </View>
+          <Text style={styles.signedOutTitle}>You're not signed in</Text>
+          <Text style={styles.signedOutSubtitle}>Sign in to view your profile and gift history</Text>
+          <TouchableOpacity style={styles.signInBtn} onPress={() => router.push("/(auth)/login")}>
+            <Text style={styles.signInBtnText}>Sign In</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+    );
+  }
+
+  const handleLogout = () => {
+    Alert.alert("Sign Out", "Are you sure you want to sign out?", [
+      { text: "Cancel", style: "cancel" },
+      {
+        text: "Sign Out",
+        style: "destructive",
+        onPress: async () => {
+          await logout();
+          router.replace("/(auth)/login");
+        },
+      },
+    ]);
+  };
+
+  return (
+    <ScrollView
+      style={styles.container}
+      contentContainerStyle={{
+        paddingBottom: tabBarHeight + (Platform.OS === "web" ? 34 : 24),
+      }}
+      showsVerticalScrollIndicator={false}
+    >
+      {/* Header */}
+      <View style={[styles.header, { paddingTop: topPad + 24 }]}>
+        <View style={styles.avatarLarge}>
+          <Ionicons name="person" size={36} color={Colors.primary} />
+        </View>
+        <Text style={styles.userName}>{user.name || "GiftBite User"}</Text>
+        <Text style={styles.userPhone}>{user.phone}</Text>
+        {user.email && <Text style={styles.userEmail}>{user.email}</Text>}
+      </View>
+
+      {/* Gift Balance */}
+      {(user.giftBalance || 0) > 0 && (
+        <View style={styles.balanceCard}>
+          <View style={styles.balanceContent}>
+            <Ionicons name="wallet-outline" size={24} color={Colors.primary} />
+            <View>
+              <Text style={styles.balanceLabel}>Gift Balance</Text>
+              <Text style={styles.balanceAmount}>${(user.giftBalance || 0).toFixed(2)}</Text>
+            </View>
+          </View>
+        </View>
+      )}
+
+      {/* Sections */}
+      <View style={styles.section}>
+        <Text style={styles.sectionTitle}>Gifts</Text>
+        <View style={styles.sectionCard}>
+          <MenuItem
+            icon="send-outline"
+            label="Gifts Sent"
+            subtitle="View all your sent gifts"
+            onPress={() => router.push("/(tabs)/gifts")}
+          />
+          <View style={styles.divider} />
+          <MenuItem
+            icon="gift-outline"
+            label="Gifts Received"
+            subtitle="Gifts from friends & family"
+            onPress={() => { router.push("/(tabs)/gifts"); }}
+          />
+        </View>
+      </View>
+
+      <View style={styles.section}>
+        <Text style={styles.sectionTitle}>Merchant</Text>
+        <View style={styles.sectionCard}>
+          <MenuItem
+            icon="storefront-outline"
+            label="Merchant Dashboard"
+            subtitle="Validate gift QR codes"
+            onPress={() => router.push("/merchant")}
+          />
+        </View>
+      </View>
+
+      <View style={styles.section}>
+        <Text style={styles.sectionTitle}>Account</Text>
+        <View style={styles.sectionCard}>
+          <MenuItem
+            icon="card-outline"
+            label="Payment Methods"
+            subtitle="Manage saved cards"
+            onPress={() => {}}
+          />
+          <View style={styles.divider} />
+          <MenuItem
+            icon="notifications-outline"
+            label="Notifications"
+            subtitle="Push & SMS preferences"
+            onPress={() => {}}
+          />
+          <View style={styles.divider} />
+          <MenuItem
+            icon="shield-outline"
+            label="Privacy & Security"
+            onPress={() => {}}
+          />
+          <View style={styles.divider} />
+          <MenuItem
+            icon="help-circle-outline"
+            label="Help & Support"
+            onPress={() => {}}
+          />
+        </View>
+      </View>
+
+      <View style={styles.section}>
+        <View style={styles.sectionCard}>
+          <MenuItem
+            icon="log-out-outline"
+            label="Sign Out"
+            onPress={handleLogout}
+            danger
+          />
+        </View>
+      </View>
+
+      <Text style={styles.version}>GiftBite v1.0.0</Text>
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1, backgroundColor: Colors.light.background },
+  header: {
+    alignItems: "center",
+    paddingHorizontal: 24,
+    paddingBottom: 32,
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.light.border,
+    marginBottom: 4,
+  },
+  avatarLarge: {
+    width: 96,
+    height: 96,
+    borderRadius: 48,
+    backgroundColor: Colors.light.surface,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 16,
+    borderWidth: 2,
+    borderColor: Colors.light.border,
+  },
+  userName: {
+    fontSize: 24,
+    fontFamily: "Inter_700Bold",
+    color: Colors.light.text,
+    marginBottom: 4,
+  },
+  userPhone: {
+    fontSize: 15,
+    fontFamily: "Inter_400Regular",
+    color: Colors.light.textSecondary,
+  },
+  userEmail: {
+    fontSize: 14,
+    fontFamily: "Inter_400Regular",
+    color: Colors.light.textMuted,
+    marginTop: 2,
+  },
+  balanceCard: {
+    margin: 20,
+    borderRadius: 20,
+    backgroundColor: Colors.light.surface,
+    borderWidth: 1.5,
+    borderColor: Colors.primary + "30",
+    overflow: "hidden",
+  },
+  balanceContent: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 16,
+    padding: 20,
+  },
+  balanceLabel: {
+    fontSize: 13,
+    fontFamily: "Inter_500Medium",
+    color: Colors.light.textSecondary,
+    marginBottom: 4,
+  },
+  balanceAmount: {
+    fontSize: 28,
+    fontFamily: "Inter_700Bold",
+    color: Colors.primary,
+  },
+  section: { marginTop: 20, paddingHorizontal: 20 },
+  sectionTitle: {
+    fontSize: 13,
+    fontFamily: "Inter_600SemiBold",
+    color: Colors.light.textMuted,
+    letterSpacing: 0.5,
+    textTransform: "uppercase",
+    marginBottom: 10,
+    marginLeft: 4,
+  },
+  sectionCard: {
+    backgroundColor: Colors.light.card,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: Colors.light.border,
+    overflow: "hidden",
+  },
+  menuItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 14,
+    padding: 16,
+  },
+  menuIconBg: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    backgroundColor: Colors.light.surface,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  menuIconBgDanger: {
+    backgroundColor: Colors.error + "15",
+  },
+  menuLabel: {
+    fontSize: 16,
+    fontFamily: "Inter_500Medium",
+    color: Colors.light.text,
+    marginBottom: 1,
+  },
+  menuSubtitle: {
+    fontSize: 12,
+    fontFamily: "Inter_400Regular",
+    color: Colors.light.textMuted,
+  },
+  divider: {
+    height: 1,
+    backgroundColor: Colors.light.border,
+    marginLeft: 66,
+  },
+  version: {
+    textAlign: "center",
+    fontSize: 12,
+    fontFamily: "Inter_400Regular",
+    color: Colors.light.textMuted,
+    marginTop: 32,
+    marginBottom: 8,
+  },
+  signedOut: {
+    flex: 1,
+    alignItems: "center",
+    paddingHorizontal: 32,
+    paddingTop: 60,
+    gap: 12,
+  },
+  signedOutTitle: {
+    fontSize: 22,
+    fontFamily: "Inter_700Bold",
+    color: Colors.light.text,
+  },
+  signedOutSubtitle: {
+    fontSize: 15,
+    fontFamily: "Inter_400Regular",
+    color: Colors.light.textSecondary,
+    textAlign: "center",
+    lineHeight: 22,
+  },
+  signInBtn: {
+    backgroundColor: Colors.primary,
+    borderRadius: 16,
+    paddingVertical: 14,
+    paddingHorizontal: 40,
+    marginTop: 16,
+  },
+  signInBtnText: {
+    fontSize: 16,
+    fontFamily: "Inter_600SemiBold",
+    color: "#fff",
+  },
+});

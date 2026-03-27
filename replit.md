@@ -20,20 +20,59 @@ pnpm workspace monorepo using TypeScript. Each package manages its own dependenc
 
 ```text
 artifacts-monorepo/
-├── artifacts/              # Deployable applications
-│   └── api-server/         # Express API server
-├── lib/                    # Shared libraries
+├── artifacts/
+│   ├── api-server/         # Express 5 API server (port 8080)
+│   ├── giftbite/           # Expo mobile app (iOS + Android + Web)
+│   └── mockup-sandbox/     # Vite component preview server
+├── lib/
 │   ├── api-spec/           # OpenAPI spec + Orval codegen config
 │   ├── api-client-react/   # Generated React Query hooks
 │   ├── api-zod/            # Generated Zod schemas from OpenAPI
 │   └── db/                 # Drizzle ORM schema + DB connection
-├── scripts/                # Utility scripts (single workspace package)
-│   └── src/                # Individual .ts scripts, run via `pnpm --filter @workspace/scripts run <script>`
-├── pnpm-workspace.yaml     # pnpm workspace (artifacts/*, lib/*, lib/integrations/*, scripts)
-├── tsconfig.base.json      # Shared TS options (composite, bundler resolution, es2022)
-├── tsconfig.json           # Root TS project references
-└── package.json            # Root package with hoisted devDeps
+├── scripts/                # Utility scripts
+├── pnpm-workspace.yaml
+├── tsconfig.base.json
+├── tsconfig.json
+└── package.json
 ```
+
+## GiftBite App
+
+Full-stack food gifting app. Users browse real restaurant menus, select dishes, and send as digital gifts via SMS. Recipients redeem via QR code at the restaurant.
+
+### Color Palette
+- Primary: #E8442A (coral red)
+- Accent: #F5A623 (golden amber)
+- Background: #FFF9F7
+
+### App Screens
+- **Onboarding** (3 slides) → Login → OTP Verify
+- **Home tab**: Featured restaurants, occasions, all restaurants
+- **Browse tab**: Search + cuisine filter
+- **Gifts tab**: Sent/received gifts, QR reveal
+- **Profile tab**: User info, logout, merchant link
+- **Restaurant detail**: Menu items with categories, cart CTA
+- **Item detail**: Quantity selector, add to gift
+- **Gift builder**: Recipient, occasion, message, price breakdown
+- **Checkout**: Card payment form (Stripe or mock in dev)
+- **Gift confirmation**: Success animation + next steps
+- **Gift reveal**: Message + QR code reveal
+- **Merchant dashboard**: Stats + QR validation
+
+### API Endpoints (all under /api)
+- POST /auth/send-otp, POST /auth/verify-otp
+- GET /restaurants, GET /restaurants/featured, GET /restaurants/:id
+- POST /gifts, GET /gifts, GET /gifts/:id, GET /gifts/:id/qr
+- POST /gifts/redeem
+- POST /payments/gift/:giftId
+- GET /merchant/dashboard, GET /merchant/gifts, POST /merchant/validate-qr
+
+### Business Logic
+- 10% convenience fee (GIFT_FEE_PERCENT env var)
+- Stripe real payments when STRIPE_SECRET_KEY set, mock otherwise
+- Twilio SMS when TWILIO_* set, dev logs OTP in response
+- QR codes: HMAC-signed, single-use
+- Gift expiry: 90 days
 
 ## TypeScript & Composite Projects
 

@@ -1,22 +1,32 @@
 openapi: 3.1.0
 info:
-  # Do not change the title, if the title changes, the import paths will be broken
   title: Api
   version: 0.1.0
-  description: API specification
+  description: GiftBite API specification
 servers:
   - url: /api
     description: Base API path
 tags:
   - name: health
     description: Health operations
+  - name: auth
+    description: Authentication
+  - name: restaurants
+    description: Restaurant operations
+  - name: gifts
+    description: Gift operations
+  - name: users
+    description: User operations
+  - name: payments
+    description: Payment operations
+  - name: merchant
+    description: Merchant dashboard operations
 paths:
   /healthz:
     get:
       operationId: healthCheck
       tags: [health]
       summary: Health check
-      description: Returns server health status
       responses:
         "200":
           description: Healthy
@@ -24,6 +34,345 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+
+  /auth/send-otp:
+    post:
+      operationId: sendOtp
+      tags: [auth]
+      summary: Send OTP to phone number
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SendOtpRequest"
+      responses:
+        "200":
+          description: OTP sent
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SendOtpResponse"
+
+  /auth/verify-otp:
+    post:
+      operationId: verifyOtp
+      tags: [auth]
+      summary: Verify OTP and get token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VerifyOtpRequest"
+      responses:
+        "200":
+          description: Verified
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResponse"
+
+  /restaurants:
+    get:
+      operationId: listRestaurants
+      tags: [restaurants]
+      summary: List restaurants with optional search
+      parameters:
+        - name: city
+          in: query
+          schema:
+            type: string
+        - name: zip
+          in: query
+          schema:
+            type: string
+        - name: cuisine
+          in: query
+          schema:
+            type: string
+        - name: q
+          in: query
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: number
+        - name: offset
+          in: query
+          schema:
+            type: number
+      responses:
+        "200":
+          description: List of restaurants
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RestaurantListResponse"
+
+  /restaurants/featured:
+    get:
+      operationId: getFeaturedRestaurants
+      tags: [restaurants]
+      summary: Get featured restaurants for home feed
+      responses:
+        "200":
+          description: Featured restaurants
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RestaurantListResponse"
+
+  /restaurants/{id}:
+    get:
+      operationId: getRestaurant
+      tags: [restaurants]
+      summary: Get restaurant by ID with menu
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Restaurant with menu
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RestaurantDetailResponse"
+
+  /restaurants/{id}/menu:
+    get:
+      operationId: getRestaurantMenu
+      tags: [restaurants]
+      summary: Get restaurant menu items
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: category
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Menu items
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MenuItemListResponse"
+
+  /menu-items/{id}:
+    get:
+      operationId: getMenuItem
+      tags: [restaurants]
+      summary: Get single menu item
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Menu item
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MenuItem"
+
+  /gifts:
+    get:
+      operationId: listGifts
+      tags: [gifts]
+      summary: List user's gifts (sent and received)
+      parameters:
+        - name: type
+          in: query
+          schema:
+            type: string
+            enum: [sent, received]
+        - name: status
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Gift list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GiftListResponse"
+    post:
+      operationId: createGift
+      tags: [gifts]
+      summary: Create a new gift
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateGiftRequest"
+      responses:
+        "201":
+          description: Gift created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Gift"
+
+  /gifts/{id}:
+    get:
+      operationId: getGift
+      tags: [gifts]
+      summary: Get gift by ID
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Gift details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Gift"
+
+  /gifts/{id}/qr:
+    get:
+      operationId: getGiftQr
+      tags: [gifts]
+      summary: Get QR code for gift redemption
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: QR code data
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/QrCodeResponse"
+
+  /gifts/redeem:
+    post:
+      operationId: redeemGift
+      tags: [gifts]
+      summary: Redeem a gift via QR or manual code
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RedeemGiftRequest"
+      responses:
+        "200":
+          description: Redemption result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RedeemGiftResponse"
+
+  /payments/create-intent:
+    post:
+      operationId: createPaymentIntent
+      tags: [payments]
+      summary: Create Stripe payment intent for a gift
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreatePaymentIntentRequest"
+      responses:
+        "200":
+          description: Payment intent
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentIntentResponse"
+
+  /users/me:
+    get:
+      operationId: getMe
+      tags: [users]
+      summary: Get current user profile
+      responses:
+        "200":
+          description: User profile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+    patch:
+      operationId: updateMe
+      tags: [users]
+      summary: Update current user profile
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateUserRequest"
+      responses:
+        "200":
+          description: Updated user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+
+  /merchant/validate-qr:
+    post:
+      operationId: merchantValidateQr
+      tags: [merchant]
+      summary: Merchant validates a QR code
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MerchantValidateQrRequest"
+      responses:
+        "200":
+          description: Validation result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MerchantValidateQrResponse"
+
+  /merchant/gifts:
+    get:
+      operationId: merchantListGifts
+      tags: [merchant]
+      summary: List incoming gifts for merchant restaurant
+      parameters:
+        - name: restaurantId
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: status
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Gift list for merchant
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GiftListResponse"
+
 components:
   schemas:
     HealthStatus:
@@ -34,3 +383,428 @@ components:
       required:
         - status
 
+    SendOtpRequest:
+      type: object
+      properties:
+        phone:
+          type: string
+      required:
+        - phone
+
+    SendOtpResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        message:
+          type: string
+      required:
+        - success
+        - message
+
+    VerifyOtpRequest:
+      type: object
+      properties:
+        phone:
+          type: string
+        otp:
+          type: string
+        name:
+          type: string
+      required:
+        - phone
+        - otp
+
+    AuthResponse:
+      type: object
+      properties:
+        token:
+          type: string
+        user:
+          $ref: "#/components/schemas/User"
+      required:
+        - token
+        - user
+
+    User:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        phone:
+          type: string
+        email:
+          type: string
+        profilePhoto:
+          type: string
+        giftBalance:
+          type: number
+        createdAt:
+          type: string
+      required:
+        - id
+        - phone
+
+    UpdateUserRequest:
+      type: object
+      properties:
+        name:
+          type: string
+        email:
+          type: string
+        profilePhoto:
+          type: string
+
+    Restaurant:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        address:
+          type: string
+        city:
+          type: string
+        zip:
+          type: string
+        cuisineType:
+          type: string
+        hours:
+          type: string
+        photos:
+          type: array
+          items:
+            type: string
+        rating:
+          type: number
+        reviewCount:
+          type: number
+        priceRange:
+          type: string
+        description:
+          type: string
+        isPartner:
+          type: boolean
+        isFeatured:
+          type: boolean
+      required:
+        - id
+        - name
+        - address
+        - city
+
+    RestaurantDetailResponse:
+      type: object
+      properties:
+        restaurant:
+          $ref: "#/components/schemas/Restaurant"
+        menuCategories:
+          type: array
+          items:
+            type: string
+        menuItems:
+          type: array
+          items:
+            $ref: "#/components/schemas/MenuItem"
+      required:
+        - restaurant
+        - menuCategories
+        - menuItems
+
+    RestaurantListResponse:
+      type: object
+      properties:
+        restaurants:
+          type: array
+          items:
+            $ref: "#/components/schemas/Restaurant"
+        total:
+          type: number
+      required:
+        - restaurants
+        - total
+
+    MenuItem:
+      type: object
+      properties:
+        id:
+          type: string
+        restaurantId:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        price:
+          type: number
+        photo:
+          type: string
+        category:
+          type: string
+        dietaryTags:
+          type: array
+          items:
+            type: string
+        isActive:
+          type: boolean
+        isPopular:
+          type: boolean
+      required:
+        - id
+        - restaurantId
+        - name
+        - price
+        - category
+
+    MenuItemListResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/MenuItem"
+      required:
+        - items
+
+    GiftItem:
+      type: object
+      properties:
+        menuItemId:
+          type: string
+        name:
+          type: string
+        price:
+          type: number
+        quantity:
+          type: number
+        photo:
+          type: string
+      required:
+        - menuItemId
+        - name
+        - price
+        - quantity
+
+    Gift:
+      type: object
+      properties:
+        id:
+          type: string
+        senderId:
+          type: string
+        senderName:
+          type: string
+        senderPhone:
+          type: string
+        recipientPhone:
+          type: string
+        recipientId:
+          type: string
+        restaurantId:
+          type: string
+        restaurantName:
+          type: string
+        restaurantAddress:
+          type: string
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/GiftItem"
+        message:
+          type: string
+        occasion:
+          type: string
+        subtotal:
+          type: number
+        feeAmount:
+          type: number
+        totalAmount:
+          type: number
+        feePercent:
+          type: number
+        status:
+          type: string
+          enum: [pending, paid, redeemed, expired, refunded]
+        qrCode:
+          type: string
+        redemptionCode:
+          type: string
+        expirationDate:
+          type: string
+        createdAt:
+          type: string
+      required:
+        - id
+        - recipientPhone
+        - restaurantId
+        - restaurantName
+        - items
+        - subtotal
+        - feeAmount
+        - totalAmount
+        - status
+        - createdAt
+
+    GiftListResponse:
+      type: object
+      properties:
+        gifts:
+          type: array
+          items:
+            $ref: "#/components/schemas/Gift"
+        total:
+          type: number
+      required:
+        - gifts
+        - total
+
+    CreateGiftRequest:
+      type: object
+      properties:
+        recipientPhone:
+          type: string
+        restaurantId:
+          type: string
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              menuItemId:
+                type: string
+              quantity:
+                type: number
+            required:
+              - menuItemId
+              - quantity
+        message:
+          type: string
+        occasion:
+          type: string
+        paymentIntentId:
+          type: string
+      required:
+        - recipientPhone
+        - restaurantId
+        - items
+        - paymentIntentId
+
+    QrCodeResponse:
+      type: object
+      properties:
+        qrCode:
+          type: string
+        redemptionCode:
+          type: string
+        expirationDate:
+          type: string
+        giftId:
+          type: string
+      required:
+        - qrCode
+        - redemptionCode
+        - expirationDate
+        - giftId
+
+    RedeemGiftRequest:
+      type: object
+      properties:
+        qrCode:
+          type: string
+        redemptionCode:
+          type: string
+        restaurantId:
+          type: string
+      required:
+        - restaurantId
+
+    RedeemGiftResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        gift:
+          $ref: "#/components/schemas/Gift"
+        message:
+          type: string
+      required:
+        - success
+        - message
+
+    CreatePaymentIntentRequest:
+      type: object
+      properties:
+        restaurantId:
+          type: string
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              menuItemId:
+                type: string
+              quantity:
+                type: number
+            required:
+              - menuItemId
+              - quantity
+      required:
+        - restaurantId
+        - items
+
+    PaymentIntentResponse:
+      type: object
+      properties:
+        clientSecret:
+          type: string
+        paymentIntentId:
+          type: string
+        subtotal:
+          type: number
+        feeAmount:
+          type: number
+        totalAmount:
+          type: number
+        feePercent:
+          type: number
+      required:
+        - clientSecret
+        - paymentIntentId
+        - subtotal
+        - feeAmount
+        - totalAmount
+        - feePercent
+
+    MerchantValidateQrRequest:
+      type: object
+      properties:
+        qrCode:
+          type: string
+        redemptionCode:
+          type: string
+        restaurantId:
+          type: string
+      required:
+        - restaurantId
+
+    MerchantValidateQrResponse:
+      type: object
+      properties:
+        valid:
+          type: boolean
+        gift:
+          $ref: "#/components/schemas/Gift"
+        message:
+          type: string
+        alreadyRedeemed:
+          type: boolean
+        expired:
+          type: boolean
+        wrongRestaurant:
+          type: boolean
+      required:
+        - valid
+        - message
