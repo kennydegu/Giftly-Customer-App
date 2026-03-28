@@ -6,6 +6,7 @@ import giftsRouter from "./gifts";
 import paymentsRouter from "./payments";
 import usersRouter from "./users";
 import merchantRouter from "./merchant";
+import adminRouter from "./admin";
 
 const router: IRouter = Router();
 
@@ -16,5 +17,6 @@ router.use(giftsRouter);
 router.use(paymentsRouter);
 router.use(usersRouter);
 router.use(merchantRouter);
+router.use(adminRouter);
 
 export default router;

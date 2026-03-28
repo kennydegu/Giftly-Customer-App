@@ -1,0 +1,18 @@
+packages:
+  "recharts": "Dashboard analytics charts and data visualization"
+  "date-fns": "Human-readable date formatting"
+  "framer-motion": "Page transitions and micro-interactions"
+  "react-hook-form": "Form state management"
+  "@hookform/resolvers": "Zod validation for forms"
+  "zod": "Schema validation"
+  "lucide-react": "Beautiful icons"
+
+images:
+  - path: "artifacts/admin/public/images/auth-bg.png"
+    description: "Abstract gradient mesh background in warm coral and golden amber tones with soft diffused light"
+    aspect_ratio: "16:9"
+
+notes:
+  - Admin token is stored in localStorage as giftbite_admin_token
+  - Admin endpoints are prefixed with /api/admin
+  - Using wouter for routing with base path /admin
