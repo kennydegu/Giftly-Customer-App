@@ -45,7 +45,7 @@ const slides = [
     icon: "heart-outline" as const,
     iconColor: Colors.primaryLight,
     title: "Make Every Meal Memorable",
-    subtitle: "From birthday dinners to just-because moments, GiftBite turns ordinary meals into extraordinary memories.",
+    subtitle: "From birthday dinners to just-because moments, Giftly turns ordinary meals into extraordinary memories.",
     bg: "#FFF7F5",
   },
 ];
@@ -63,13 +63,13 @@ export default function OnboardingScreen() {
       flatListRef.current?.scrollToIndex({ index: nextIndex, animated: true });
       setCurrentIndex(nextIndex);
     } else {
-      await AsyncStorage.setItem("giftbite_onboarded", "true");
+      await AsyncStorage.setItem("giftly_onboarded", "true");
       router.replace("/(auth)/login");
     }
   };
 
   const handleSkip = async () => {
-    await AsyncStorage.setItem("giftbite_onboarded", "true");
+    await AsyncStorage.setItem("giftly_onboarded", "true");
     router.replace("/(auth)/login");
   };
 

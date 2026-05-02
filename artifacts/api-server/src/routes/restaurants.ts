@@ -229,7 +229,7 @@ router.get("/restaurants/:id/check/:checkNumber", async (req, res) => {
   }
 });
 
-// Webhook endpoint: restaurants push open checks to GiftBite
+// Webhook endpoint: restaurants push open checks to Giftly
 router.post("/restaurants/:id/checks", async (req, res) => {
   try {
     const [restaurant] = await db

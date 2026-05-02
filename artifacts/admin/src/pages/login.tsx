@@ -50,7 +50,7 @@ export default function Login() {
         </div>
         
         <h1 className="text-3xl font-display font-bold text-center text-slate-900 mb-2">
-          GiftBite Portal
+          Giftly Portal
         </h1>
         <p className="text-center text-slate-600 mb-8">
           Enter your administrative password to continue.

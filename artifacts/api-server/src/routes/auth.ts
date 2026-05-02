@@ -41,7 +41,7 @@ router.post("/auth/send-otp", async (req, res) => {
       const authToken = process.env.TWILIO_AUTH_TOKEN;
       const from = process.env.TWILIO_PHONE_NUMBER;
       const credentials = Buffer.from(`${accountSid}:${authToken}`).toString("base64");
-      const body = `Your GiftBite verification code is: ${otp}`;
+      const body = `Your Giftly verification code is: ${otp}`;
       const response = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${accountSid}/Messages.json`, {
         method: "POST",
         headers: {

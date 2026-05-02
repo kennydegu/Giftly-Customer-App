@@ -3,7 +3,7 @@ import { useMutation } from "@tanstack/react-query";
 
 export function useAuth() {
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(
-    () => !!localStorage.getItem("giftbite_admin_token")
+    () => !!localStorage.getItem("giftly_admin_token")
   );
 
   const loginMutation = useMutation({
@@ -17,13 +17,13 @@ export function useAuth() {
       return res.json() as Promise<{ token: string }>;
     },
     onSuccess: (data) => {
-      localStorage.setItem("giftbite_admin_token", data.token);
+      localStorage.setItem("giftly_admin_token", data.token);
       setIsAuthenticated(true);
     }
   });
 
   const logout = () => {
-    localStorage.removeItem("giftbite_admin_token");
+    localStorage.removeItem("giftly_admin_token");
     setIsAuthenticated(false);
   };
 

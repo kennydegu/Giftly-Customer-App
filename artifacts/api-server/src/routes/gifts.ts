@@ -202,8 +202,8 @@ router.post("/gifts", requireAuth, async (req, res) => {
     // Send SMS to recipient if Twilio is configured
     if (process.env.TWILIO_ACCOUNT_SID) {
       const smsBody = isTab
-        ? `${user.name || "Someone"} is covering your tab at ${restaurant.name} via GiftBite! Show the QR code when you're ready: https://giftbite.app/gift/${giftId}`
-        : `${user.name || "Someone"} sent you a gift at ${restaurant.name} via GiftBite! Download the app to redeem it: https://giftbite.app/gift/${giftId}`;
+        ? `${user.name || "Someone"} is covering your tab at ${restaurant.name} via Giftly! Show the QR code when you're ready: https://giftly.app/gift/${giftId}`
+        : `${user.name || "Someone"} sent you a gift at ${restaurant.name} via Giftly! Download the app to redeem it: https://giftly.app/gift/${giftId}`;
       req.log.info({ recipientPhone, smsBody }, "Gift SMS would be sent");
     }
 

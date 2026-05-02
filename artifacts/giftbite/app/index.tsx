@@ -7,8 +7,8 @@ import { Colors } from "@/constants/colors";
 export default function EntryScreen() {
   useEffect(() => {
     const check = async () => {
-      const seen = await AsyncStorage.getItem("giftbite_onboarded");
-      const token = await AsyncStorage.getItem("giftbite_token");
+      const seen = await AsyncStorage.getItem("giftly_onboarded");
+      const token = await AsyncStorage.getItem("giftly_token");
       
       if (!seen) {
         router.replace("/onboarding");

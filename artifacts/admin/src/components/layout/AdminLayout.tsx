@@ -29,7 +29,7 @@ export function AdminLayout({ children }: { children: ReactNode }) {
         <div className="h-16 flex items-center px-6 border-b border-sidebar-accent">
           <div className="flex items-center gap-2 text-primary font-display font-bold text-xl">
             <Gift className="w-6 h-6" />
-            <span>GiftBite<span className="text-white font-normal ml-1 text-base">Admin</span></span>
+            <span>Giftly<span className="text-white font-normal ml-1 text-base">Admin</span></span>
           </div>
         </div>
         

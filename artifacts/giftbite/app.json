@@ -1,11 +1,11 @@
 {
   "expo": {
-    "name": "GiftBite",
-    "slug": "giftbite",
+    "name": "Giftly",
+    "slug": "giftly",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
-    "scheme": "giftbite",
+    "scheme": "giftly",
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
     "splash": {

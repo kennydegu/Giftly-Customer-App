@@ -54,8 +54,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const restore = async () => {
       try {
         const [savedToken, savedUser] = await Promise.all([
-          AsyncStorage.getItem("giftbite_token"),
-          AsyncStorage.getItem("giftbite_user"),
+          AsyncStorage.getItem("giftly_token"),
+          AsyncStorage.getItem("giftly_user"),
         ]);
         if (savedToken && savedUser) {
           setToken(savedToken);
@@ -127,8 +127,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const data = await res.json();
     setToken(data.token);
     setUser(data.user);
-    await AsyncStorage.setItem("giftbite_token", data.token);
-    await AsyncStorage.setItem("giftbite_user", JSON.stringify(data.user));
+    await AsyncStorage.setItem("giftly_token", data.token);
+    await AsyncStorage.setItem("giftly_user", JSON.stringify(data.user));
   };
 
   const logout = async () => {
@@ -136,7 +136,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setUser(null);
     setCart([]);
     setCartRestaurantId(null);
-    await AsyncStorage.multiRemove(["giftbite_token", "giftbite_user"]);
+    await AsyncStorage.multiRemove(["giftly_token", "giftly_user"]);
   };
 
   const addToCart = (item: GiftCartItem, restaurantId: string) => {
@@ -176,7 +176,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const updateUser = async (updates: Partial<User>) => {
     const updated = await apiPatch("/users/me", updates);
     setUser(updated);
-    await AsyncStorage.setItem("giftbite_user", JSON.stringify(updated));
+    await AsyncStorage.setItem("giftly_user", JSON.stringify(updated));
   };
 
   const value = useMemo(

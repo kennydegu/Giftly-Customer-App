@@ -83,7 +83,7 @@ export default function ProfileScreen() {
         <View style={styles.avatarLarge}>
           <Ionicons name="person" size={36} color={Colors.primary} />
         </View>
-        <Text style={styles.userName}>{user.name || "GiftBite User"}</Text>
+        <Text style={styles.userName}>{user.name || "Giftly User"}</Text>
         <Text style={styles.userPhone}>{user.phone}</Text>
         {user.email && <Text style={styles.userEmail}>{user.email}</Text>}
       </View>
@@ -175,7 +175,7 @@ export default function ProfileScreen() {
         </View>
       </View>
 
-      <Text style={styles.version}>GiftBite v1.0.0</Text>
+      <Text style={styles.version}>Giftly v1.0.0</Text>
     </ScrollView>
   );
 }

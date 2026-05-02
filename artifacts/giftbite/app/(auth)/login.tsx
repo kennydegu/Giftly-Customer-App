@@ -89,7 +89,7 @@ export default function LoginScreen() {
               <Ionicons name="gift" size={40} color={Colors.primary} />
             </View>
           </View>
-          <Text style={styles.appName}>GiftBite</Text>
+          <Text style={styles.appName}>Giftly</Text>
           <Text style={styles.tagline}>Send food. Spread joy.</Text>
         </View>
 

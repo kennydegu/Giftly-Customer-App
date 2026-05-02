@@ -36,7 +36,7 @@ artifacts-monorepo/
 └── package.json
 ```
 
-## GiftBite App
+## Giftly App
 
 Full-stack food gifting app. Users browse real restaurant menus, select dishes, and send as digital gifts via SMS. Recipients redeem via QR code at the restaurant.
 
