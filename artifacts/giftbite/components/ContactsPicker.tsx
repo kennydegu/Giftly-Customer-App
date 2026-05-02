@@ -36,6 +36,25 @@ function getInitials(name: string): string {
   return name.slice(0, 2).toUpperCase();
 }
 
+const AVATAR_PALETTE = [
+  "#E8442A", // coral red (primary)
+  "#F5A623", // golden amber
+  "#D4506E", // rose
+  "#C4321A", // deep coral
+  "#E07B3A", // burnt orange
+  "#B5507A", // berry
+  "#C97B3E", // warm caramel
+  "#8C3D5F", // plum
+];
+
+function getAvatarColor(name: string): string {
+  let hash = 0;
+  for (let i = 0; i < name.length; i++) {
+    hash = (hash * 31 + name.charCodeAt(i)) >>> 0;
+  }
+  return AVATAR_PALETTE[hash % AVATAR_PALETTE.length];
+}
+
 function normalizePhone(raw: string): string {
   const digits = raw.replace(/\D/g, "");
   if (digits.length === 11 && digits[0] === "1") return digits.slice(1);
@@ -207,7 +226,9 @@ export function ContactsPicker({ visible, onClose, onSelect }: Props) {
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
             contentContainerStyle={{ paddingBottom: 40 }}
-            renderItem={({ item }) => (
+            renderItem={({ item }) => {
+              const avatarColor = getAvatarColor(item.name);
+              return (
               <TouchableOpacity
                 style={styles.row}
                 onPress={() => {
@@ -216,8 +237,8 @@ export function ContactsPicker({ visible, onClose, onSelect }: Props) {
                 }}
                 activeOpacity={0.75}
               >
-                <View style={styles.avatar}>
-                  <Text style={styles.avatarText}>{item.initials}</Text>
+                <View style={[styles.avatar, { backgroundColor: avatarColor + "22" }]}>
+                  <Text style={[styles.avatarText, { color: avatarColor }]}>{item.initials}</Text>
                 </View>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.contactName}>{item.name}</Text>
@@ -348,14 +369,12 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 22,
-    backgroundColor: Colors.primary + "18",
     alignItems: "center",
     justifyContent: "center",
   },
   avatarText: {
     fontSize: 15,
     fontFamily: "Inter_700Bold",
-    color: Colors.primary,
   },
   contactName: {
     fontSize: 15,
