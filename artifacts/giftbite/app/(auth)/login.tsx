@@ -138,14 +138,6 @@ export default function LoginScreen() {
             By continuing, you agree to our Terms of Service and Privacy Policy
           </Text>
         </View>
-
-        <TouchableOpacity
-          style={styles.merchantLink}
-          onPress={() => router.push("/merchant")}
-        >
-          <Ionicons name="storefront-outline" size={16} color={Colors.light.textMuted} />
-          <Text style={styles.merchantLinkText}>Restaurant Partner Login</Text>
-        </TouchableOpacity>
       </ScrollView>
     </KeyboardAvoidingView>
   );
