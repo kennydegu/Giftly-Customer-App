@@ -29,10 +29,17 @@ function generateQrCode(giftId: string, secret: string): string {
 const FEE_PERCENT = Number(process.env.GIFT_FEE_PERCENT || "10");
 const QR_SECRET = process.env.QR_SECRET || "giftbite-qr-secret-dev";
 
-function formatGift(g: typeof giftsTable.$inferSelect, restaurantName?: string, restaurantAddress?: string) {
+function formatGift(
+  g: typeof giftsTable.$inferSelect,
+  restaurantName?: string,
+  restaurantAddress?: string,
+  sender?: { name?: string | null; phone?: string | null } | null,
+) {
   return {
     id: g.id,
     senderId: g.senderId,
+    senderName: sender?.name || undefined,
+    senderPhone: sender?.phone || undefined,
     recipientPhone: g.recipientPhone,
     recipientId: g.recipientId,
     restaurantId: g.restaurantId,
@@ -85,9 +92,22 @@ router.get("/gifts", requireAuth, async (req, res) => {
     );
     const restaurantMap = Object.fromEntries(restaurants.filter(Boolean).map((r) => [r.id, r]));
 
+    const senderIds = [...new Set(gifts.map((g) => g.senderId).filter(Boolean) as string[])];
+    const senders = await Promise.all(
+      senderIds.map((id) =>
+        db.select().from(usersTable).where(eq(usersTable.id, id)).limit(1).then((r) => r[0])
+      )
+    );
+    const senderMap = Object.fromEntries(senders.filter(Boolean).map((s) => [s.id, s]));
+
     res.json({
       gifts: gifts.map((g) =>
-        formatGift(g, restaurantMap[g.restaurantId]?.name, restaurantMap[g.restaurantId]?.address)
+        formatGift(
+          g,
+          restaurantMap[g.restaurantId]?.name,
+          restaurantMap[g.restaurantId]?.address,
+          g.senderId ? senderMap[g.senderId] : undefined,
+        )
       ),
       total: gifts.length,
     });
@@ -209,7 +229,7 @@ router.post("/gifts", requireAuth, async (req, res) => {
 
     const [gift] = await db.select().from(giftsTable).where(eq(giftsTable.id, giftId)).limit(1);
 
-    res.status(201).json({ gift: formatGift(gift, restaurant.name, restaurant.address) });
+    res.status(201).json({ gift: formatGift(gift, restaurant.name, restaurant.address, user) });
   } catch (err) {
     req.log.error({ err }, "Create gift error");
     res.status(500).json({ error: "Internal server error" });
@@ -239,7 +259,11 @@ router.get("/gifts/:id", requireAuth, async (req, res) => {
       .where(eq(restaurantsTable.id, gift.restaurantId))
       .limit(1);
 
-    res.json({ gift: formatGift(gift, restaurant?.name, restaurant?.address) });
+    const sender = gift.senderId
+      ? (await db.select().from(usersTable).where(eq(usersTable.id, gift.senderId)).limit(1))[0]
+      : undefined;
+
+    res.json({ gift: formatGift(gift, restaurant?.name, restaurant?.address, sender) });
   } catch (err) {
     req.log.error({ err }, "Get gift error");
     res.status(500).json({ error: "Internal server error" });
@@ -339,11 +363,14 @@ router.post("/gifts/redeem", requireAuth, async (req, res) => {
 
     const [restaurant] = await db.select().from(restaurantsTable).where(eq(restaurantsTable.id, gift.restaurantId)).limit(1);
     const [updated] = await db.select().from(giftsTable).where(eq(giftsTable.id, gift.id)).limit(1);
+    const sender = updated.senderId
+      ? (await db.select().from(usersTable).where(eq(usersTable.id, updated.senderId)).limit(1))[0]
+      : undefined;
 
     res.json({
       success: true,
       message: "Gift redeemed successfully!",
-      gift: formatGift(updated, restaurant?.name, restaurant?.address),
+      gift: formatGift(updated, restaurant?.name, restaurant?.address, sender),
     });
   } catch (err) {
     req.log.error({ err }, "Redeem gift error");
