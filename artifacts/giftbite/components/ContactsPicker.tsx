@@ -87,10 +87,14 @@ export function ContactsPicker({ visible, onClose, onSelect }: Props) {
     setStatus("ready");
   }, []);
 
-  // Load contacts when the sheet opens
+  // Load contacts when the sheet opens; re-attempt if previously denied so
+  // that re-opening the picker (e.g. after granting in Settings without an
+  // app-foreground event) automatically retries the permission request.
   useEffect(() => {
-    if (visible && status === "idle") {
-      loadContacts();
+    if (visible) {
+      if (status === "idle" || status === "denied") {
+        loadContacts();
+      }
     }
     if (!visible) {
       setQuery("");

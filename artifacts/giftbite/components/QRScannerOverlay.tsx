@@ -90,8 +90,10 @@ export function QRScannerOverlay({ visible, onClose, onScan }: Props) {
       onRequestClose={onClose}
     >
       <View style={styles.container}>
-        {/* Camera or permission states */}
-        {permission?.granted ? (
+        {/* Camera or permission states.
+            permission === null means the hook hasn't resolved yet — show nothing
+            to avoid flashing the denied UI before we know the actual state. */}
+        {permission === null ? null : permission.granted ? (
           <CameraView
             style={StyleSheet.absoluteFill}
             facing="back"
