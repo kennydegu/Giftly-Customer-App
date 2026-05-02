@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from "react";
+import React, { useState } from "react";
 import {
   View,
   Text,
@@ -20,6 +20,8 @@ import { useApp } from "@/context/AppContext";
 import * as Haptics from "expo-haptics";
 
 const CUISINES = ["All", "American", "Japanese", "Italian", "Mexican", "Indian", "French", "Chinese", "Thai"];
+const PRICE_TIERS = ["$", "$$", "$$$", "$$$$"];
+const RATING_OPTIONS = [3.0, 3.5, 4.0, 4.5];
 
 interface Restaurant {
   id: string;
@@ -40,21 +42,55 @@ export default function SearchScreen() {
   const params = useLocalSearchParams();
   const [search, setSearch] = useState("");
   const [selectedCuisine, setSelectedCuisine] = useState("All");
+  const [selectedPrices, setSelectedPrices] = useState<string[]>([]);
+  const [minRating, setMinRating] = useState<number | null>(null);
+  const [showFilters, setShowFilters] = useState(false);
+
+  const activeFilterCount = selectedPrices.length + (minRating !== null ? 1 : 0);
 
   const queryStr = search || (selectedCuisine !== "All" ? selectedCuisine : "");
 
   const { data, isLoading } = useQuery({
     queryKey: ["restaurants", "search", queryStr, selectedCuisine],
     queryFn: () => {
-      const params: Record<string, string> = {};
-      if (search) params.q = search;
-      if (selectedCuisine !== "All") params.cuisine = selectedCuisine;
-      const qs = new URLSearchParams(params).toString();
+      const qParams: Record<string, string> = {};
+      if (search) qParams.q = search;
+      if (selectedCuisine !== "All") qParams.cuisine = selectedCuisine;
+      const qs = new URLSearchParams(qParams).toString();
       return apiGet(`/restaurants${qs ? "?" + qs : ""}`);
     },
   });
 
-  const restaurants: Restaurant[] = data?.restaurants || [];
+  const allRestaurants: Restaurant[] = data?.restaurants || [];
+
+  // Client-side price & rating filter
+  const restaurants = allRestaurants.filter((r) => {
+    if (selectedPrices.length > 0) {
+      if (!r.priceRange || !selectedPrices.includes(r.priceRange)) return false;
+    }
+    if (minRating !== null) {
+      if (r.rating === undefined || r.rating < minRating) return false;
+    }
+    return true;
+  });
+
+  const togglePrice = (tier: string) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    setSelectedPrices((prev) =>
+      prev.includes(tier) ? prev.filter((p) => p !== tier) : [...prev, tier]
+    );
+  };
+
+  const selectRating = (rating: number) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    setMinRating((prev) => (prev === rating ? null : rating));
+  };
+
+  const clearFilters = () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    setSelectedPrices([]);
+    setMinRating(null);
+  };
 
   const topPad = insets.top + (Platform.OS === "web" ? 67 : 0);
 
@@ -63,6 +99,8 @@ export default function SearchScreen() {
       {/* Header */}
       <View style={[styles.header, { paddingTop: topPad + 16 }]}>
         <Text style={styles.headerTitle}>Browse Restaurants</Text>
+
+        {/* Search bar */}
         <View style={styles.searchWrapper}>
           <Ionicons name="search" size={18} color={Colors.light.textMuted} />
           <TextInput
@@ -81,27 +119,115 @@ export default function SearchScreen() {
           )}
         </View>
 
-        {/* Cuisine filters */}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.filters}
-        >
-          {CUISINES.map((c) => (
-            <TouchableOpacity
-              key={c}
-              style={[styles.filterPill, selectedCuisine === c && styles.filterPillActive]}
-              onPress={() => {
-                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                setSelectedCuisine(c);
-              }}
-            >
-              <Text style={[styles.filterText, selectedCuisine === c && styles.filterTextActive]}>
-                {c}
+        {/* Cuisine pills + Filters button */}
+        <View style={styles.filterRow}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.cuisineScroll}
+            style={styles.cuisineScrollView}
+          >
+            {CUISINES.map((c) => (
+              <TouchableOpacity
+                key={c}
+                style={[styles.filterPill, selectedCuisine === c && styles.filterPillActive]}
+                onPress={() => {
+                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                  setSelectedCuisine(c);
+                }}
+              >
+                <Text style={[styles.filterText, selectedCuisine === c && styles.filterTextActive]}>
+                  {c}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </ScrollView>
+
+          {/* Filters toggle button */}
+          <TouchableOpacity
+            style={[styles.filtersBtn, activeFilterCount > 0 && styles.filtersBtnActive]}
+            onPress={() => {
+              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+              setShowFilters((v) => !v);
+            }}
+            activeOpacity={0.8}
+          >
+            <Ionicons
+              name="options-outline"
+              size={16}
+              color={activeFilterCount > 0 ? "#fff" : Colors.light.textSecondary}
+            />
+            {activeFilterCount > 0 ? (
+              <Text style={styles.filtersBtnTextActive}>
+                Filters · {activeFilterCount}
               </Text>
-            </TouchableOpacity>
-          ))}
-        </ScrollView>
+            ) : (
+              <Text style={styles.filtersBtnText}>Filters</Text>
+            )}
+          </TouchableOpacity>
+        </View>
+
+        {/* Expandable filter panel */}
+        {showFilters && (
+          <View style={styles.filterPanel}>
+            {/* Price tier row */}
+            <View style={styles.filterGroup}>
+              <Text style={styles.filterGroupLabel}>Price</Text>
+              <View style={styles.filterChips}>
+                {PRICE_TIERS.map((tier) => {
+                  const active = selectedPrices.includes(tier);
+                  return (
+                    <TouchableOpacity
+                      key={tier}
+                      style={[styles.chip, active && styles.chipActive]}
+                      onPress={() => togglePrice(tier)}
+                      activeOpacity={0.8}
+                    >
+                      <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                        {tier}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            </View>
+
+            {/* Rating row */}
+            <View style={styles.filterGroup}>
+              <Text style={styles.filterGroupLabel}>Min. Rating</Text>
+              <View style={styles.filterChips}>
+                {RATING_OPTIONS.map((r) => {
+                  const active = minRating === r;
+                  return (
+                    <TouchableOpacity
+                      key={r}
+                      style={[styles.chip, active && styles.chipActive]}
+                      onPress={() => selectRating(r)}
+                      activeOpacity={0.8}
+                    >
+                      <Ionicons
+                        name="star"
+                        size={11}
+                        color={active ? "#fff" : Colors.accent}
+                        style={{ marginRight: 2 }}
+                      />
+                      <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                        {r.toFixed(1)}+
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            </View>
+
+            {/* Clear all */}
+            {activeFilterCount > 0 && (
+              <TouchableOpacity onPress={clearFilters} style={styles.clearBtn}>
+                <Text style={styles.clearBtnText}>Clear all filters</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+        )}
       </View>
 
       {/* Results */}
@@ -116,11 +242,23 @@ export default function SearchScreen() {
           <View style={styles.emptyState}>
             <Ionicons name="restaurant-outline" size={48} color={Colors.light.textMuted} />
             <Text style={styles.emptyTitle}>No restaurants found</Text>
-            <Text style={styles.emptySubtitle}>Try a different search or filter</Text>
+            <Text style={styles.emptySubtitle}>
+              {activeFilterCount > 0
+                ? "Try adjusting your filters"
+                : "Try a different search or filter"}
+            </Text>
+            {activeFilterCount > 0 && (
+              <TouchableOpacity style={styles.clearBtnInline} onPress={clearFilters}>
+                <Text style={styles.clearBtnText}>Clear filters</Text>
+              </TouchableOpacity>
+            )}
           </View>
         ) : (
           <>
-            <Text style={styles.resultCount}>{restaurants.length} restaurant{restaurants.length !== 1 ? "s" : ""}</Text>
+            <Text style={styles.resultCount}>
+              {restaurants.length} restaurant{restaurants.length !== 1 ? "s" : ""}
+              {activeFilterCount > 0 ? ` (filtered)` : ""}
+            </Text>
             {restaurants.map((r) => (
               <TouchableOpacity
                 key={r.id}
@@ -202,7 +340,15 @@ const styles = StyleSheet.create({
     fontFamily: "Inter_400Regular",
     color: Colors.light.text,
   },
-  filters: { gap: 8, paddingBottom: 4 },
+  filterRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  cuisineScrollView: {
+    flex: 1,
+  },
+  cuisineScroll: { gap: 8, paddingBottom: 4 },
   filterPill: {
     paddingHorizontal: 16,
     paddingVertical: 8,
@@ -221,6 +367,94 @@ const styles = StyleSheet.create({
     color: Colors.light.textSecondary,
   },
   filterTextActive: { color: "#fff" },
+  filtersBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: Colors.light.border,
+    backgroundColor: Colors.light.card,
+    flexShrink: 0,
+  },
+  filtersBtnActive: {
+    backgroundColor: Colors.primary,
+    borderColor: Colors.primary,
+  },
+  filtersBtnText: {
+    fontSize: 13,
+    fontFamily: "Inter_500Medium",
+    color: Colors.light.textSecondary,
+  },
+  filtersBtnTextActive: {
+    fontSize: 13,
+    fontFamily: "Inter_600SemiBold",
+    color: "#fff",
+  },
+  filterPanel: {
+    marginTop: 14,
+    backgroundColor: Colors.light.surface,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: Colors.light.border,
+    padding: 16,
+    gap: 14,
+  },
+  filterGroup: {
+    gap: 10,
+  },
+  filterGroupLabel: {
+    fontSize: 11,
+    fontFamily: "Inter_600SemiBold",
+    color: Colors.light.textMuted,
+    textTransform: "uppercase",
+    letterSpacing: 0.6,
+  },
+  filterChips: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+  },
+  chip: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 20,
+    borderWidth: 1.5,
+    borderColor: Colors.light.border,
+    backgroundColor: Colors.light.card,
+  },
+  chipActive: {
+    backgroundColor: Colors.primary,
+    borderColor: Colors.primary,
+  },
+  chipText: {
+    fontSize: 13,
+    fontFamily: "Inter_600SemiBold",
+    color: Colors.light.textSecondary,
+  },
+  chipTextActive: { color: "#fff" },
+  clearBtn: {
+    alignSelf: "flex-start",
+    paddingVertical: 4,
+  },
+  clearBtnInline: {
+    marginTop: 8,
+    paddingVertical: 10,
+    paddingHorizontal: 20,
+    borderRadius: 12,
+    backgroundColor: Colors.light.surface,
+    borderWidth: 1,
+    borderColor: Colors.light.border,
+  },
+  clearBtnText: {
+    fontSize: 13,
+    fontFamily: "Inter_600SemiBold",
+    color: Colors.primary,
+  },
   results: { flex: 1 },
   resultCount: {
     fontSize: 13,
