@@ -25,6 +25,9 @@ export const giftsTable = pgTable("gifts", {
   redeemedAt: timestamp("redeemed_at"),
   redeemedBy: text("redeemed_by"),
   redemptionMethod: text("redemption_method"),
+  // Cover-a-tab fields
+  giftType: text("gift_type").notNull().default("menu"),  // "menu" | "tab"
+  checkNumber: text("check_number"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });

@@ -211,7 +211,10 @@ export default function HomeScreen() {
       {/* Cover a Tab CTA */}
       <TouchableOpacity
         style={styles.tabCTA}
-        onPress={() => router.push("/(tabs)/search")}
+        onPress={() => {
+          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+          router.push("/cover-tab");
+        }}
         activeOpacity={0.92}
       >
         <View style={styles.tabCTAContent}>

@@ -39,6 +39,7 @@ function RootLayoutNav() {
       <Stack.Screen name="gift-confirmation" options={{ presentation: "card" }} />
       <Stack.Screen name="gift-reveal/[id]" options={{ presentation: "card" }} />
       <Stack.Screen name="merchant" options={{ presentation: "card" }} />
+      <Stack.Screen name="cover-tab" options={{ presentation: "card" }} />
     </Stack>
   );
 }

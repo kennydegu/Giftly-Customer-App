@@ -122,6 +122,11 @@ function formatRestaurant(r: typeof restaurantsTable.$inferSelect) {
     isActive: r.isActive,
     rating: r.rating ? Number(r.rating) : null,
     reviewCount: r.reviewCount,
+    // POS integration
+    posType: r.posType || "none",
+    posApiEndpoint: r.posApiEndpoint || "",
+    posApiKey: r.posApiKey || "",
+    posEnabled: r.posEnabled ?? false,
     createdAt: r.createdAt.toISOString(),
   };
 }
@@ -181,6 +186,7 @@ router.post("/admin/restaurants", requireAdmin, async (req, res) => {
       return;
     }
 
+    const { posType, posApiEndpoint, posApiKey, posEnabled } = req.body;
     const id = generateId();
     await db.insert(restaurantsTable).values({
       id,
@@ -200,6 +206,10 @@ router.post("/admin/restaurants", requireAdmin, async (req, res) => {
       isActive: isActive ?? true,
       rating: rating?.toString(),
       reviewCount: reviewCount || 0,
+      posType: posType || "none",
+      posApiEndpoint: posApiEndpoint || null,
+      posApiKey: posApiKey || null,
+      posEnabled: posEnabled ?? false,
     });
 
     const [restaurant] = await db
@@ -253,6 +263,12 @@ router.patch("/admin/restaurants/:id", requireAdmin, async (req, res) => {
     if (isActive !== undefined) updates.isActive = isActive;
     if (rating !== undefined) updates.rating = rating?.toString();
     if (reviewCount !== undefined) updates.reviewCount = reviewCount;
+
+    const { posType, posApiEndpoint, posApiKey, posEnabled } = req.body;
+    if (posType !== undefined) (updates as any).posType = posType;
+    if (posApiEndpoint !== undefined) (updates as any).posApiEndpoint = posApiEndpoint;
+    if (posApiKey !== undefined) (updates as any).posApiKey = posApiKey;
+    if (posEnabled !== undefined) (updates as any).posEnabled = posEnabled;
 
     await db
       .update(restaurantsTable)

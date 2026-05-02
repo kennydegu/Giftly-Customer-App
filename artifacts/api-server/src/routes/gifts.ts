@@ -100,9 +100,13 @@ router.get("/gifts", requireAuth, async (req, res) => {
 router.post("/gifts", requireAuth, async (req, res) => {
   try {
     const user = (req as any).user;
-    const { recipientPhone, recipientName, restaurantId, items, message, occasion, paymentIntentId } = req.body;
+    const {
+      recipientPhone, recipientName, restaurantId, items, message, occasion, paymentIntentId,
+      // Tab-cover fields
+      giftType, checkNumber, tabItems, tabSubtotal,
+    } = req.body;
 
-    if (!recipientPhone || !restaurantId || !items?.length) {
+    if (!recipientPhone || !restaurantId) {
       res.status(400).json({ error: "Missing required fields" });
       return;
     }
@@ -118,30 +122,52 @@ router.post("/gifts", requireAuth, async (req, res) => {
       return;
     }
 
-    // Look up menu items
-    const menuItemIds = items.map((i: any) => i.menuItemId);
-    const menuItems = await db
-      .select()
-      .from(menuItemsTable)
-      .where(eq(menuItemsTable.restaurantId, restaurantId));
-
-    const menuItemMap = Object.fromEntries(menuItems.map((m) => [m.id, m]));
-
     let subtotal = 0;
-    const giftItems = items.map((i: any) => {
-      const menuItem = menuItemMap[i.menuItemId];
-      if (!menuItem) throw new Error(`Menu item ${i.menuItemId} not found`);
-      const price = Number(menuItem.price);
-      const qty = Number(i.quantity) || 1;
-      subtotal += price * qty;
-      return {
-        menuItemId: i.menuItemId,
-        name: menuItem.name,
-        price,
-        quantity: qty,
-        photo: menuItem.photo,
-      };
-    });
+    let giftItems: any[] = [];
+    const isTab = giftType === "tab";
+
+    if (isTab) {
+      // Tab gift — items are pre-formatted, subtotal is provided
+      if (!tabItems?.length || tabSubtotal === undefined) {
+        res.status(400).json({ error: "tabItems and tabSubtotal required for tab gifts" });
+        return;
+      }
+      giftItems = tabItems.map((i: any) => ({
+        name: i.name,
+        price: Number(i.price),
+        quantity: Number(i.quantity) || 1,
+        photo: i.photo || undefined,
+      }));
+      subtotal = Number(tabSubtotal);
+    } else {
+      // Menu gift — look up menu items
+      if (!items?.length) {
+        res.status(400).json({ error: "items required for menu gifts" });
+        return;
+      }
+
+      const menuItems = await db
+        .select()
+        .from(menuItemsTable)
+        .where(eq(menuItemsTable.restaurantId, restaurantId));
+
+      const menuItemMap = Object.fromEntries(menuItems.map((m) => [m.id, m]));
+
+      giftItems = items.map((i: any) => {
+        const menuItem = menuItemMap[i.menuItemId];
+        if (!menuItem) throw new Error(`Menu item ${i.menuItemId} not found`);
+        const price = Number(menuItem.price);
+        const qty = Number(i.quantity) || 1;
+        subtotal += price * qty;
+        return {
+          menuItemId: i.menuItemId,
+          name: menuItem.name,
+          price,
+          quantity: qty,
+          photo: menuItem.photo,
+        };
+      });
+    }
 
     const feeAmount = Math.round(subtotal * (FEE_PERCENT / 100) * 100) / 100;
     const totalAmount = Math.round((subtotal + feeAmount) * 100) / 100;
@@ -156,7 +182,6 @@ router.post("/gifts", requireAuth, async (req, res) => {
       id: giftId,
       senderId: user.id,
       recipientPhone,
-      recipientId: recipientName ? undefined : undefined,
       restaurantId,
       items: giftItems,
       message,
@@ -170,11 +195,15 @@ router.post("/gifts", requireAuth, async (req, res) => {
       redemptionCode,
       stripePaymentIntentId: paymentIntentId,
       expirationDate,
+      giftType: isTab ? "tab" : "menu",
+      checkNumber: isTab ? (checkNumber || undefined) : undefined,
     });
 
     // Send SMS to recipient if Twilio is configured
     if (process.env.TWILIO_ACCOUNT_SID) {
-      const smsBody = `${user.name || "Someone"} sent you a gift at ${restaurant.name} via GiftBite! Download the app to redeem it: https://giftbite.app/gift/${giftId}`;
+      const smsBody = isTab
+        ? `${user.name || "Someone"} is covering your tab at ${restaurant.name} via GiftBite! Show the QR code when you're ready: https://giftbite.app/gift/${giftId}`
+        : `${user.name || "Someone"} sent you a gift at ${restaurant.name} via GiftBite! Download the app to redeem it: https://giftbite.app/gift/${giftId}`;
       req.log.info({ recipientPhone, smsBody }, "Gift SMS would be sent");
     }
 

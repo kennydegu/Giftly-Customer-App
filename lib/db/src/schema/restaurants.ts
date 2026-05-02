@@ -7,7 +7,10 @@ export const restaurantsTable = pgTable("restaurants", {
   name: text("name").notNull(),
   address: text("address").notNull(),
   city: text("city").notNull(),
+  state: text("state"),
   zip: text("zip"),
+  phone: text("phone"),
+  website: text("website"),
   cuisineType: text("cuisine_type"),
   hours: text("hours"),
   photos: text("photos").array(),
@@ -17,9 +20,15 @@ export const restaurantsTable = pgTable("restaurants", {
   description: text("description"),
   isPartner: boolean("is_partner").default(false),
   isFeatured: boolean("is_featured").default(false),
+  isActive: boolean("is_active").default(true),
   stripeAccountId: text("stripe_account_id"),
   merchantEmail: text("merchant_email"),
   merchantPhone: text("merchant_phone"),
+  // POS integration for "Cover a Tab"
+  posType: text("pos_type").default("none"),      // "none" | "custom" | "toast" | "square" | "clover"
+  posApiEndpoint: text("pos_api_endpoint"),       // base URL for custom POS API
+  posApiKey: text("pos_api_key"),                 // bearer token for POS API
+  posEnabled: boolean("pos_enabled").default(false),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
