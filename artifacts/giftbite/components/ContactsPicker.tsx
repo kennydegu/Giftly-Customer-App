@@ -246,7 +246,8 @@ export function ContactsPicker({ visible, onClose, onSelect }: Props) {
                 </View>
                 <Ionicons name="chevron-forward" size={18} color={Colors.light.border} />
               </TouchableOpacity>
-            )}
+              );
+            }}
           />
         )}
       </View>

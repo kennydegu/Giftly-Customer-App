@@ -1,6 +1,6 @@
 kind = "mobile"
 previewPath = "/"
-title = "GiftBite"
+title = "Giftly Customer App"
 version = "1.0.0"
 id = "artifacts/giftbite"
 router = "expo-domain"

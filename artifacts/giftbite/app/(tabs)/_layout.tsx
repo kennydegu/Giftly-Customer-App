@@ -19,6 +19,10 @@ function NativeTabLayout() {
         <Icon sf={{ default: "magnifyingglass", selected: "magnifyingglass" }} />
         <Label>Browse</Label>
       </NativeTabs.Trigger>
+      <NativeTabs.Trigger name="wallet">
+        <Icon sf={{ default: "wallet.pass", selected: "wallet.pass.fill" }} />
+        <Label>Wallet</Label>
+      </NativeTabs.Trigger>
       <NativeTabs.Trigger name="gifts">
         <Icon sf={{ default: "gift", selected: "gift.fill" }} />
         <Label>Gifts</Label>
@@ -88,6 +92,18 @@ function ClassicTabLayout() {
               <SymbolView name="magnifyingglass" tintColor={color} size={24} />
             ) : (
               <Ionicons name={focused ? "search" : "search-outline"} size={24} color={color} />
+            ),
+        }}
+      />
+      <Tabs.Screen
+        name="wallet"
+        options={{
+          title: "Wallet",
+          tabBarIcon: ({ color, focused }) =>
+            isIOS ? (
+              <SymbolView name={focused ? "wallet.pass.fill" : "wallet.pass"} tintColor={color} size={24} />
+            ) : (
+              <Ionicons name={focused ? "wallet" : "wallet-outline"} size={24} color={color} />
             ),
         }}
       />

@@ -1,6 +1,6 @@
 kind = "web"
 previewPath = "/admin/"
-title = "GiftBite Admin"
+title = "Giftly Admin Page"
 version = "1.0.0"
 id = "artifacts/admin"
 router = "path"
