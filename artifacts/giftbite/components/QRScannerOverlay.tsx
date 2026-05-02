@@ -9,6 +9,7 @@ import {
   Animated,
   Easing,
   Linking,
+  Dimensions,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { CameraView, useCameraPermissions } from "expo-camera";
@@ -28,6 +29,11 @@ export function QRScannerOverlay({ visible, onClose, onScan }: Props) {
   const [scanned, setScanned] = useState(false);
   const scanLine = useRef(new Animated.Value(0)).current;
   const scanAnim = useRef<Animated.CompositeAnimation | null>(null);
+
+  // Compute overlay dimensions in pixels — React Native does not support CSS calc()
+  const { height: SCREEN_HEIGHT, width: SCREEN_WIDTH } = Dimensions.get("window");
+  const VIEWFINDER_TOP = Math.round(SCREEN_HEIGHT * 0.25);
+  const VIEWFINDER_SIDE = Math.round((SCREEN_WIDTH - VIEWFINDER) / 2);
 
   useEffect(() => {
     if (visible) {
@@ -114,62 +120,96 @@ export function QRScannerOverlay({ visible, onClose, onScan }: Props) {
           </View>
         )}
 
-        {/* Dimmed overlay with viewfinder cutout */}
+        {/* Dimmed overlay — 4 numeric regions, no CSS calc() */}
         {permission?.granted && (
           <>
-            <View style={styles.overlayTop} />
-            <View style={styles.overlayMiddle}>
-              <View style={styles.overlaySide} />
-              {/* Viewfinder box */}
-              <View style={styles.viewfinder}>
-                {/* Corner brackets */}
-                <View style={[styles.corner, styles.cornerTL]} />
-                <View style={[styles.corner, styles.cornerTR]} />
-                <View style={[styles.corner, styles.cornerBL]} />
-                <View style={[styles.corner, styles.cornerBR]} />
+            {/* Top dark strip */}
+            <View
+              style={[styles.overlayRegion, { top: 0, left: 0, right: 0, height: VIEWFINDER_TOP }]}
+            />
+            {/* Left strip alongside viewfinder */}
+            <View
+              style={[
+                styles.overlayRegion,
+                {
+                  top: VIEWFINDER_TOP,
+                  left: 0,
+                  width: VIEWFINDER_SIDE,
+                  height: VIEWFINDER,
+                },
+              ]}
+            />
+            {/* Right strip alongside viewfinder */}
+            <View
+              style={[
+                styles.overlayRegion,
+                {
+                  top: VIEWFINDER_TOP,
+                  right: 0,
+                  width: VIEWFINDER_SIDE,
+                  height: VIEWFINDER,
+                },
+              ]}
+            />
+            {/* Bottom dark strip */}
+            <View
+              style={[
+                styles.overlayRegion,
+                {
+                  top: VIEWFINDER_TOP + VIEWFINDER,
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                },
+              ]}
+            />
 
-                {/* Scan line */}
-                <Animated.View
-                  style={[
-                    styles.scanLine,
-                    {
-                      transform: [
-                        {
-                          translateY: scanLine.interpolate({
-                            inputRange: [0, 1],
-                            outputRange: [0, VIEWFINDER - 4],
-                          }),
-                        },
-                      ],
-                    },
-                  ]}
-                />
-              </View>
-              <View style={styles.overlaySide} />
+            {/* Viewfinder box — corner brackets + scan line */}
+            <View
+              style={[
+                styles.viewfinder,
+                { top: VIEWFINDER_TOP, left: VIEWFINDER_SIDE },
+              ]}
+            >
+              <View style={[styles.corner, styles.cornerTL]} />
+              <View style={[styles.corner, styles.cornerTR]} />
+              <View style={[styles.corner, styles.cornerBL]} />
+              <View style={[styles.corner, styles.cornerBR]} />
+
+              <Animated.View
+                style={[
+                  styles.scanLine,
+                  {
+                    transform: [
+                      {
+                        translateY: scanLine.interpolate({
+                          inputRange: [0, 1],
+                          outputRange: [0, VIEWFINDER - 4],
+                        }),
+                      },
+                    ],
+                  },
+                ]}
+              />
             </View>
-            <View style={styles.overlayBottom} />
           </>
         )}
 
-        {/* UI chrome */}
-        <View style={styles.chrome}>
-          {/* Close button */}
-          <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
-            <Ionicons name="close" size={24} color="#fff" />
-          </TouchableOpacity>
+        {/* Chrome: close button + instructions */}
+        <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
+          <Ionicons name="close" size={24} color="#fff" />
+        </TouchableOpacity>
 
-          {/* Instructions */}
-          {permission?.granted && (
-            <View style={styles.instructions}>
-              <Text style={styles.instructionText}>
-                Point the camera at the customer's QR code
-              </Text>
-              {scanned && (
-                <Text style={styles.scannedText}>✓ Code scanned!</Text>
-              )}
-            </View>
-          )}
-        </View>
+        {permission?.granted && (
+          <View style={styles.instructions}>
+            <Text style={styles.instructionText}>
+              Point the camera at the customer's QR code
+            </Text>
+            {scanned && (
+              <Text style={styles.scannedText}>✓ Code scanned!</Text>
+            )}
+          </View>
+        )}
       </View>
     </Modal>
   );
@@ -222,39 +262,15 @@ const styles = StyleSheet.create({
     fontFamily: "Inter_600SemiBold",
     color: "#fff",
   },
-  overlayTop: {
+  overlayRegion: {
     position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    height: "25%",
-    backgroundColor: "rgba(0,0,0,0.6)",
-  },
-  overlayMiddle: {
-    position: "absolute",
-    top: "25%",
-    left: 0,
-    right: 0,
-    height: VIEWFINDER,
-    flexDirection: "row",
-  },
-  overlaySide: {
-    flex: 1,
     backgroundColor: "rgba(0,0,0,0.6)",
   },
   viewfinder: {
+    position: "absolute",
     width: VIEWFINDER,
     height: VIEWFINDER,
-    position: "relative",
     overflow: "hidden",
-  },
-  overlayBottom: {
-    position: "absolute",
-    top: `calc(25% + ${VIEWFINDER}px)` as any,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: "rgba(0,0,0,0.6)",
   },
   corner: {
     position: "absolute",
@@ -263,10 +279,34 @@ const styles = StyleSheet.create({
     borderColor: Colors.primary,
     borderWidth: 3,
   },
-  cornerTL: { top: 0, left: 0, borderRightWidth: 0, borderBottomWidth: 0, borderTopLeftRadius: 4 },
-  cornerTR: { top: 0, right: 0, borderLeftWidth: 0, borderBottomWidth: 0, borderTopRightRadius: 4 },
-  cornerBL: { bottom: 0, left: 0, borderRightWidth: 0, borderTopWidth: 0, borderBottomLeftRadius: 4 },
-  cornerBR: { bottom: 0, right: 0, borderLeftWidth: 0, borderTopWidth: 0, borderBottomRightRadius: 4 },
+  cornerTL: {
+    top: 0,
+    left: 0,
+    borderRightWidth: 0,
+    borderBottomWidth: 0,
+    borderTopLeftRadius: 4,
+  },
+  cornerTR: {
+    top: 0,
+    right: 0,
+    borderLeftWidth: 0,
+    borderBottomWidth: 0,
+    borderTopRightRadius: 4,
+  },
+  cornerBL: {
+    bottom: 0,
+    left: 0,
+    borderRightWidth: 0,
+    borderTopWidth: 0,
+    borderBottomLeftRadius: 4,
+  },
+  cornerBR: {
+    bottom: 0,
+    right: 0,
+    borderLeftWidth: 0,
+    borderTopWidth: 0,
+    borderBottomRightRadius: 4,
+  },
   scanLine: {
     position: "absolute",
     left: 8,
@@ -279,14 +319,6 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.9,
     shadowRadius: 6,
     elevation: 4,
-  },
-  chrome: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    pointerEvents: "box-none",
   },
   closeBtn: {
     position: "absolute",

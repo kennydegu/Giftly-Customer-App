@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import {
   View,
   Text,
@@ -10,7 +10,8 @@ import {
   ActivityIndicator,
   Platform,
   Linking,
-  Alert,
+  AppState,
+  AppStateStatus,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import * as Contacts from "expo-contacts";
@@ -51,6 +52,7 @@ export function ContactsPicker({ visible, onClose, onSelect }: Props) {
   const [status, setStatus] = useState<"idle" | "loading" | "ready" | "denied">("idle");
   const [contacts, setContacts] = useState<ContactResult[]>([]);
   const [query, setQuery] = useState("");
+  const appState = useRef(AppState.currentState);
 
   const loadContacts = useCallback(async () => {
     setStatus("loading");
@@ -85,6 +87,7 @@ export function ContactsPicker({ visible, onClose, onSelect }: Props) {
     setStatus("ready");
   }, []);
 
+  // Load contacts when the sheet opens
   useEffect(() => {
     if (visible && status === "idle") {
       loadContacts();
@@ -94,6 +97,29 @@ export function ContactsPicker({ visible, onClose, onSelect }: Props) {
     }
   }, [visible]);
 
+  // Re-check permission when user returns from Settings (AppState foreground transition)
+  useEffect(() => {
+    if (!visible) return;
+
+    const subscription = AppState.addEventListener(
+      "change",
+      async (nextState: AppStateStatus) => {
+        if (
+          appState.current.match(/inactive|background/) &&
+          nextState === "active" &&
+          status === "denied"
+        ) {
+          // User may have granted permission in Settings — re-attempt
+          setStatus("idle");
+          await loadContacts();
+        }
+        appState.current = nextState;
+      }
+    );
+
+    return () => subscription.remove();
+  }, [visible, status, loadContacts]);
+
   const filtered = query.trim()
     ? contacts.filter(
         (c) =>
@@ -101,10 +127,6 @@ export function ContactsPicker({ visible, onClose, onSelect }: Props) {
           c.phone.includes(query.replace(/\D/g, ""))
       )
     : contacts;
-
-  const openSettings = () => {
-    Linking.openSettings();
-  };
 
   if (Platform.OS === "web") return null;
 
@@ -160,7 +182,7 @@ export function ContactsPicker({ visible, onClose, onSelect }: Props) {
             <Text style={styles.deniedText}>
               Allow Giftly to access your contacts so you can pick a recipient without typing.
             </Text>
-            <TouchableOpacity style={styles.settingsBtn} onPress={openSettings}>
+            <TouchableOpacity style={styles.settingsBtn} onPress={() => Linking.openSettings()}>
               <Text style={styles.settingsBtnText}>Open Settings</Text>
             </TouchableOpacity>
           </View>
