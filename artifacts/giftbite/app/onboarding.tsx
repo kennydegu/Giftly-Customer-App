@@ -28,7 +28,7 @@ const slides = [
     id: "1",
     icon: "gift-outline" as const,
     iconColor: Colors.primary,
-    title: "Send Gifts - Not Gift Cards",
+    title: "Send Gifts - Not The Card",
     subtitle: "Browse real restaurant menus and send specific dishes to the people you love. Food is the language of care.",
     bg: Colors.light.background,
   },
