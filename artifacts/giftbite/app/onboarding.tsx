@@ -28,7 +28,7 @@ const slides = [
     id: "1",
     icon: "gift-outline" as const,
     iconColor: Colors.primary,
-    title: "Send Food as a Gift",
+    title: "Send Gifts - Not Gift Cards",
     subtitle: "Browse real restaurant menus and send specific dishes to the people you love. Food is the language of care.",
     bg: Colors.light.background,
   },
@@ -150,7 +150,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   title: {
-    fontSize: 32,
+    fontSize: 25,
     fontFamily: "Inter_700Bold",
     color: Colors.light.text,
     textAlign: "center",
