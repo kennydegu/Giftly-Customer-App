@@ -109,7 +109,6 @@ export default function VerifyScreen() {
             keyboardType="number-pad"
             maxLength={6}
             textAlign="center"
-            letterSpacing={12}
           />
 
           {error ? <Text style={styles.errorText}>{error}</Text> : null}
@@ -205,6 +204,7 @@ const styles = StyleSheet.create({
     fontFamily: "Inter_700Bold",
     color: Colors.light.text,
     marginBottom: 8,
+    letterSpacing: 12,
   },
   codeInputError: { borderColor: Colors.error },
   errorText: {
