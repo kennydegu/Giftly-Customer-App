@@ -23,6 +23,14 @@ const CUISINES = ["All", "American", "Japanese", "Italian", "Mexican", "Indian",
 const PRICE_TIERS = ["$", "$$", "$$$", "$$$$"];
 const RATING_OPTIONS = [3.0, 3.5, 4.0, 4.5];
 
+type SortKey = "default" | "rating" | "priceAsc" | "priceDesc";
+const SORT_OPTIONS: { key: SortKey; label: string }[] = [
+  { key: "default", label: "Default" },
+  { key: "rating", label: "Highest Rated" },
+  { key: "priceAsc", label: "Price: Low to High" },
+  { key: "priceDesc", label: "Price: High to Low" },
+];
+
 interface Restaurant {
   id: string;
   name: string;
@@ -44,9 +52,11 @@ export default function SearchScreen() {
   const [selectedCuisine, setSelectedCuisine] = useState("All");
   const [selectedPrices, setSelectedPrices] = useState<string[]>([]);
   const [minRating, setMinRating] = useState<number | null>(null);
+  const [sortBy, setSortBy] = useState<SortKey>("default");
   const [showFilters, setShowFilters] = useState(false);
 
-  const activeFilterCount = selectedPrices.length + (minRating !== null ? 1 : 0);
+  const activeFilterCount =
+    selectedPrices.length + (minRating !== null ? 1 : 0) + (sortBy !== "default" ? 1 : 0);
 
   const queryStr = search || (selectedCuisine !== "All" ? selectedCuisine : "");
 
@@ -64,7 +74,7 @@ export default function SearchScreen() {
   const allRestaurants: Restaurant[] = data?.restaurants || [];
 
   // Client-side price & rating filter
-  const restaurants = allRestaurants.filter((r) => {
+  const filtered = allRestaurants.filter((r) => {
     if (selectedPrices.length > 0) {
       if (!r.priceRange || !selectedPrices.includes(r.priceRange)) return false;
     }
@@ -73,6 +83,28 @@ export default function SearchScreen() {
     }
     return true;
   });
+
+  // Client-side sort (applied after filters)
+  const restaurants = (() => {
+    if (sortBy === "default") return filtered;
+    const sorted = [...filtered];
+    if (sortBy === "rating") {
+      sorted.sort((a, b) => (b.rating ?? -Infinity) - (a.rating ?? -Infinity));
+    } else if (sortBy === "priceAsc") {
+      sorted.sort(
+        (a, b) =>
+          (a.priceRange ? a.priceRange.length : Infinity) -
+          (b.priceRange ? b.priceRange.length : Infinity)
+      );
+    } else if (sortBy === "priceDesc") {
+      sorted.sort(
+        (a, b) =>
+          (b.priceRange ? b.priceRange.length : -Infinity) -
+          (a.priceRange ? a.priceRange.length : -Infinity)
+      );
+    }
+    return sorted;
+  })();
 
   const togglePrice = (tier: string) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
@@ -86,10 +118,16 @@ export default function SearchScreen() {
     setMinRating((prev) => (prev === rating ? null : rating));
   };
 
+  const selectSort = (key: SortKey) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    setSortBy(key);
+  };
+
   const clearFilters = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     setSelectedPrices([]);
     setMinRating(null);
+    setSortBy("default");
   };
 
   const topPad = insets.top + (Platform.OS === "web" ? 67 : 0);
@@ -213,6 +251,28 @@ export default function SearchScreen() {
                       />
                       <Text style={[styles.chipText, active && styles.chipTextActive]}>
                         {r.toFixed(1)}+
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            </View>
+
+            {/* Sort row */}
+            <View style={styles.filterGroup}>
+              <Text style={styles.filterGroupLabel}>Sort by</Text>
+              <View style={styles.filterChips}>
+                {SORT_OPTIONS.map((opt) => {
+                  const active = sortBy === opt.key;
+                  return (
+                    <TouchableOpacity
+                      key={opt.key}
+                      style={[styles.chip, active && styles.chipActive]}
+                      onPress={() => selectSort(opt.key)}
+                      activeOpacity={0.8}
+                    >
+                      <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                        {opt.label}
                       </Text>
                     </TouchableOpacity>
                   );
