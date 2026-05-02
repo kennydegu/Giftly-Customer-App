@@ -19,6 +19,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Colors } from "@/constants/colors";
 import { useApp } from "@/context/AppContext";
 import * as Haptics from "expo-haptics";
+import { ContactsPicker } from "@/components/ContactsPicker";
 
 const OCCASIONS = [
   "Birthday", "Anniversary", "Congrats", "Thank You",
@@ -73,6 +74,7 @@ export default function CoverTabScreen() {
   const [message, setMessage] = useState("");
   const [lookingUp, setLookingUp] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [showContacts, setShowContacts] = useState(false);
 
   const topPad = insets.top + (Platform.OS === "web" ? 67 : 0);
 
@@ -477,7 +479,21 @@ export default function CoverTabScreen() {
               <Text style={styles.selectedRestaurantName}>Covering ${subtotal.toFixed(2)} at {selectedRestaurant?.name}</Text>
             </View>
 
-            <Text style={styles.stepLabel}>Who are you covering?</Text>
+            <View style={styles.recipientHeader}>
+              <Text style={styles.stepLabel}>Who are you covering?</Text>
+              {Platform.OS !== "web" && (
+                <TouchableOpacity
+                  style={styles.contactsBtn}
+                  onPress={() => {
+                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                    setShowContacts(true);
+                  }}
+                >
+                  <Ionicons name="people-outline" size={16} color={Colors.primary} />
+                  <Text style={styles.contactsBtnText}>Contacts</Text>
+                </TouchableOpacity>
+              )}
+            </View>
 
             <View style={styles.section}>
               <Text style={styles.inputLabel}>Their phone number *</Text>
@@ -592,6 +608,14 @@ export default function CoverTabScreen() {
           </View>
         )}
       </View>
+      <ContactsPicker
+        visible={showContacts}
+        onClose={() => setShowContacts(false)}
+        onSelect={(name, phone) => {
+          setRecipientName(name);
+          setRecipientPhone(phone);
+        }}
+      />
     </KeyboardAvoidingView>
   );
 }
@@ -997,6 +1021,26 @@ const styles = StyleSheet.create({
   summaryTotalValue: {
     fontSize: 20,
     fontFamily: "Inter_700Bold",
+    color: Colors.primary,
+  },
+  recipientHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingRight: 20,
+  },
+  contactsBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    backgroundColor: Colors.primary + "15",
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 20,
+  },
+  contactsBtnText: {
+    fontSize: 13,
+    fontFamily: "Inter_600SemiBold",
     color: Colors.primary,
   },
   section: {

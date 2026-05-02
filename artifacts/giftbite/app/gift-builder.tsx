@@ -17,6 +17,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { Colors } from "@/constants/colors";
 import { useApp } from "@/context/AppContext";
 import * as Haptics from "expo-haptics";
+import { ContactsPicker } from "@/components/ContactsPicker";
 
 const OCCASIONS = [
   "Birthday", "Anniversary", "Congrats", "Thank You",
@@ -32,6 +33,7 @@ export default function GiftBuilderScreen() {
   const [occasion, setOccasion] = useState("");
   const [loading, setLoading] = useState(false);
   const [restaurantData, setRestaurantData] = useState<any>(null);
+  const [showContacts, setShowContacts] = useState(false);
 
   React.useEffect(() => {
     if (cartRestaurantId) {
@@ -172,7 +174,21 @@ export default function GiftBuilderScreen() {
 
         {/* Recipient */}
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Who is this for?</Text>
+          <View style={styles.sectionTitleRow}>
+            <Text style={styles.sectionTitle}>Who is this for?</Text>
+            {Platform.OS !== "web" && (
+              <TouchableOpacity
+                style={styles.contactsBtn}
+                onPress={() => {
+                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                  setShowContacts(true);
+                }}
+              >
+                <Ionicons name="people-outline" size={16} color={Colors.primary} />
+                <Text style={styles.contactsBtnText}>Contacts</Text>
+              </TouchableOpacity>
+            )}
+          </View>
           <View style={styles.inputGroup}>
             <Text style={styles.inputLabel}>Recipient's Phone *</Text>
             <View style={styles.phoneRow}>
@@ -272,6 +288,15 @@ export default function GiftBuilderScreen() {
           )}
         </TouchableOpacity>
       </View>
+
+      <ContactsPicker
+        visible={showContacts}
+        onClose={() => setShowContacts(false)}
+        onSelect={(name, phone) => {
+          setRecipientName(name);
+          setRecipientPhone(phone);
+        }}
+      />
     </View>
   );
 }
@@ -310,11 +335,30 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: Colors.light.border,
   },
+  sectionTitleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 14,
+  },
   sectionTitle: {
     fontSize: 18,
     fontFamily: "Inter_700Bold",
     color: Colors.light.text,
-    marginBottom: 14,
+  },
+  contactsBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    backgroundColor: Colors.primary + "15",
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 20,
+  },
+  contactsBtnText: {
+    fontSize: 13,
+    fontFamily: "Inter_600SemiBold",
+    color: Colors.primary,
   },
   cartItem: {
     flexDirection: "row",

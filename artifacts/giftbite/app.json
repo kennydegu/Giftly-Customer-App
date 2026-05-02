@@ -28,7 +28,19 @@
         }
       ],
       "expo-font",
-      "expo-web-browser"
+      "expo-web-browser",
+      [
+        "expo-contacts",
+        {
+          "contactsPermission": "Allow Giftly to access your contacts to pick gift recipients."
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow Giftly to use the camera to scan gift QR codes."
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

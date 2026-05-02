@@ -17,6 +17,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Colors } from "@/constants/colors";
 import { useApp } from "@/context/AppContext";
 import * as Haptics from "expo-haptics";
+import { QRScannerOverlay } from "@/components/QRScannerOverlay";
 
 export default function MerchantScreen() {
   const insets = useSafeAreaInsets();
@@ -24,6 +25,7 @@ export default function MerchantScreen() {
   const [qrInput, setQrInput] = useState("");
   const [validating, setValidating] = useState(false);
   const [result, setResult] = useState<any>(null);
+  const [showScanner, setShowScanner] = useState(false);
 
   const { data: dashboardData, isLoading } = useQuery({
     queryKey: ["merchant-dashboard", user?.id],
@@ -33,8 +35,8 @@ export default function MerchantScreen() {
 
   const topPad = insets.top + (Platform.OS === "web" ? 67 : 0);
 
-  const handleValidate = async () => {
-    const code = qrInput.trim();
+  const handleValidate = async (directCode?: string) => {
+    const code = typeof directCode === "string" ? directCode.trim() : qrInput.trim();
     if (!code) return;
 
     setValidating(true);
@@ -90,22 +92,35 @@ export default function MerchantScreen() {
       <View style={styles.section}>
         <Text style={styles.sectionTitle}>Validate QR Code</Text>
         <Text style={styles.sectionSubtitle}>
-          Enter the QR code value from the customer's gift screen, or use a scanner app
+          Scan the customer's gift QR code or paste it manually below.
         </Text>
+
+        {Platform.OS !== "web" && (
+          <TouchableOpacity
+            style={styles.scanBtn}
+            onPress={() => {
+              setResult(null);
+              setShowScanner(true);
+            }}
+          >
+            <Ionicons name="qr-code-outline" size={22} color="#fff" />
+            <Text style={styles.scanBtnText}>Scan QR Code</Text>
+          </TouchableOpacity>
+        )}
 
         <View style={styles.qrInputRow}>
           <TextInput
             style={styles.qrInput}
             value={qrInput}
             onChangeText={setQrInput}
-            placeholder="Paste QR code here..."
+            placeholder="Or paste QR code here..."
             placeholderTextColor={Colors.light.textMuted}
             autoCapitalize="none"
             autoCorrect={false}
           />
           <TouchableOpacity
             style={[styles.validateBtn, (!qrInput || validating) && styles.validateBtnDisabled]}
-            onPress={handleValidate}
+            onPress={() => handleValidate()}
             disabled={!qrInput || validating}
           >
             {validating ? (
@@ -180,6 +195,15 @@ export default function MerchantScreen() {
           </Text>
         </View>
       )}
+
+      <QRScannerOverlay
+        visible={showScanner}
+        onClose={() => setShowScanner(false)}
+        onScan={(code) => {
+          setQrInput(code);
+          handleValidate(code);
+        }}
+      />
     </ScrollView>
   );
 }
@@ -277,6 +301,26 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   validateBtnDisabled: { opacity: 0.5 },
+  scanBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 10,
+    backgroundColor: Colors.primary,
+    borderRadius: 14,
+    paddingVertical: 14,
+    marginBottom: 12,
+    shadowColor: Colors.primary,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.25,
+    shadowRadius: 8,
+    elevation: 4,
+  },
+  scanBtnText: {
+    fontSize: 16,
+    fontFamily: "Inter_600SemiBold",
+    color: "#fff",
+  },
   resultCard: {
     flexDirection: "row",
     alignItems: "flex-start",
