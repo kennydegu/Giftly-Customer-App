@@ -72,6 +72,16 @@ export default function LoginScreen() {
       behavior={Platform.OS === "ios" ? "padding" : "height"}
       style={styles.container}
     >
+      {router.canGoBack() && (
+        <TouchableOpacity
+          style={[styles.backBtn, { top: insets.top + (Platform.OS === "web" ? 67 : 12) }]}
+          onPress={() => router.back()}
+          activeOpacity={0.7}
+        >
+          <Ionicons name="chevron-back" size={24} color={Colors.light.text} />
+        </TouchableOpacity>
+      )}
+
       <ScrollView
         contentContainerStyle={[
           styles.content,
@@ -147,6 +157,19 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: Colors.light.background,
+  },
+  backBtn: {
+    position: "absolute",
+    left: 16,
+    zIndex: 10,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: Colors.light.surface,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    borderColor: Colors.light.border,
   },
   content: {
     flexGrow: 1,
