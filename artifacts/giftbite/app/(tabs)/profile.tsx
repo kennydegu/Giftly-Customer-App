@@ -122,18 +122,6 @@ export default function ProfileScreen() {
       </View>
 
       <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Merchant</Text>
-        <View style={styles.sectionCard}>
-          <MenuItem
-            icon="storefront-outline"
-            label="Merchant Dashboard"
-            subtitle="Validate gift QR codes"
-            onPress={() => router.push("/merchant")}
-          />
-        </View>
-      </View>
-
-      <View style={styles.section}>
         <Text style={styles.sectionTitle}>Account</Text>
         <View style={styles.sectionCard}>
           <MenuItem
