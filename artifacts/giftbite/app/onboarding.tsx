@@ -29,7 +29,7 @@ const slides = [
     icon: "gift-outline" as const,
     iconColor: Colors.primary,
     title: "Send Gifts - Not The Card",
-    subtitle: "Browse real restaurant menus and send specific dishes to the people you love. Food is the language of care.",
+    subtitle: "Stop sending gift cards that get forgotten in a drawer. With Giftly, you pick the actual dish — the spicy tuna roll they rave about, the birthday cake slice they deserve — and send it straight to their phone. They walk in, scan, and enjoy. Simple as that.",
     bg: Colors.light.background,
   },
   {
