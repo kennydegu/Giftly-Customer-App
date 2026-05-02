@@ -33,13 +33,12 @@ function formatGift(
   g: typeof giftsTable.$inferSelect,
   restaurantName?: string,
   restaurantAddress?: string,
-  sender?: { name?: string | null; phone?: string | null } | null,
+  sender?: { name?: string | null } | null,
 ) {
   return {
     id: g.id,
     senderId: g.senderId,
     senderName: sender?.name || undefined,
-    senderPhone: sender?.phone || undefined,
     recipientPhone: g.recipientPhone,
     recipientId: g.recipientId,
     restaurantId: g.restaurantId,
