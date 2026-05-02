@@ -17,7 +17,12 @@ import { useQuery } from "@tanstack/react-query";
 import { Colors } from "@/constants/colors";
 import { useApp } from "@/context/AppContext";
 import * as Haptics from "expo-haptics";
-import { QRScannerOverlay } from "@/components/QRScannerOverlay";
+import { QRScannerOverlay, ScanResult } from "@/components/QRScannerOverlay";
+
+function formatGiftItems(items: any[] | undefined): string {
+  if (!Array.isArray(items) || items.length === 0) return "Gift redeemed!";
+  return items.map((i) => (typeof i === "object" && i?.name ? i.name : String(i))).join(", ");
+}
 
 export default function MerchantScreen() {
   const insets = useSafeAreaInsets();
@@ -35,22 +40,27 @@ export default function MerchantScreen() {
 
   const topPad = insets.top + (Platform.OS === "web" ? 67 : 0);
 
-  const handleValidate = async (directCode?: string) => {
-    const code = typeof directCode === "string" ? directCode.trim() : qrInput.trim();
-    if (!code) return;
-
-    setValidating(true);
-    setResult(null);
+  const redeemCode = async (code: string): Promise<ScanResult> => {
     try {
       const resp = await apiPost("/gifts/redeem", { qrCode: code });
       setResult({ success: true, gift: resp.gift });
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      return { success: true, message: formatGiftItems(resp.gift?.items) };
     } catch (e: any) {
-      setResult({ success: false, error: e.message || "Invalid or already redeemed QR code" });
+      const msg = e.message || "Invalid or already redeemed QR code";
+      setResult({ success: false, error: msg });
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
-    } finally {
-      setValidating(false);
+      return { success: false, message: msg };
     }
+  };
+
+  const handleValidate = async (directCode?: string) => {
+    const code = typeof directCode === "string" ? directCode.trim() : qrInput.trim();
+    if (!code) return;
+    setValidating(true);
+    setResult(null);
+    await redeemCode(code);
+    setValidating(false);
   };
 
   const dashboard = dashboardData?.dashboard;
@@ -199,9 +209,9 @@ export default function MerchantScreen() {
       <QRScannerOverlay
         visible={showScanner}
         onClose={() => setShowScanner(false)}
-        onScan={(code) => {
-          setQrInput(code);
-          handleValidate(code);
+        onScan={async (code) => {
+          setQrInput(code.trim());
+          return redeemCode(code.trim());
         }}
       />
     </ScrollView>
