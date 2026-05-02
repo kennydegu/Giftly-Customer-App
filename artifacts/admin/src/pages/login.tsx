@@ -17,7 +17,7 @@ export default function Login() {
     e.preventDefault();
     try {
       await login(password);
-      setLocation("/");
+      setLocation("/dashboard");
       toast({ title: "Welcome back", description: "Successfully signed in." });
     } catch (err: any) {
       toast({ 

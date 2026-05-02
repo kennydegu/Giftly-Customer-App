@@ -1,13 +1,10 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 
 export function useAuth() {
-  const [isAuthenticated, setIsAuthenticated] = useState<boolean | null>(null);
-
-  useEffect(() => {
-    const token = localStorage.getItem("giftbite_admin_token");
-    setIsAuthenticated(!!token);
-  }, []);
+  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(
+    () => !!localStorage.getItem("giftbite_admin_token")
+  );
 
   const loginMutation = useMutation({
     mutationFn: async (password: string) => {
@@ -32,7 +29,7 @@ export function useAuth() {
 
   return {
     isAuthenticated,
-    isLoading: isAuthenticated === null,
+    isLoading: false,
     login: loginMutation.mutateAsync,
     isLoggingIn: loginMutation.isPending,
     logout,
