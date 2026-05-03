@@ -54,6 +54,57 @@ function Chip({ label, active, onPress }: { label: string; active: boolean; onPr
   );
 }
 
+type BadgeVariant = "shared" | "private" | "conditional-on" | "conditional-off";
+
+function VisibilityBadge({ variant }: { variant: BadgeVariant }) {
+  const config: Record<BadgeVariant, { icon: string; label: string; bg: string; fg: string; border: string }> = {
+    shared: {
+      icon: "earth",
+      label: "Shared with gift-givers",
+      bg: Colors.primary + "15",
+      fg: Colors.primary,
+      border: Colors.primary + "40",
+    },
+    "conditional-on": {
+      icon: "earth",
+      label: "Shared (sharing is ON)",
+      bg: Colors.primary + "15",
+      fg: Colors.primary,
+      border: Colors.primary + "40",
+    },
+    "conditional-off": {
+      icon: "lock-closed",
+      label: "Hidden (sharing is OFF)",
+      bg: Colors.light.surface,
+      fg: Colors.light.textSecondary,
+      border: Colors.light.border,
+    },
+    private: {
+      icon: "lock-closed",
+      label: "Private — only you",
+      bg: Colors.light.surface,
+      fg: Colors.light.textSecondary,
+      border: Colors.light.border,
+    },
+  };
+  const c = config[variant];
+  return (
+    <View style={[styles.badge, { backgroundColor: c.bg, borderColor: c.border }]}>
+      <Ionicons name={c.icon as any} size={11} color={c.fg} />
+      <Text style={[styles.badgeText, { color: c.fg }]}>{c.label}</Text>
+    </View>
+  );
+}
+
+function SectionHeader({ label, badge }: { label: string; badge?: BadgeVariant }) {
+  return (
+    <View style={styles.sectionHeaderRow}>
+      <Text style={styles.sectionLabel}>{label}</Text>
+      {badge && <VisibilityBadge variant={badge} />}
+    </View>
+  );
+}
+
 type UpdateUserPayload = {
   email: string | null;
   country: string | null;
@@ -173,9 +224,9 @@ export default function AccountDetailsScreen() {
         keyboardShouldPersistTaps="handled"
       >
         {/* Basic info */}
-        <Text style={styles.sectionLabel}>Basic info</Text>
+        <SectionHeader label="Basic info" />
         <View style={styles.card}>
-          <Field label="Name">
+          <Field label="Name" badge="shared">
             <TextInput
               style={styles.input}
               value={name}
@@ -184,7 +235,7 @@ export default function AccountDetailsScreen() {
               placeholderTextColor={Colors.light.textMuted}
             />
           </Field>
-          <Field label="Email">
+          <Field label="Email" badge="private">
             <TextInput
               style={styles.input}
               value={email}
@@ -195,7 +246,7 @@ export default function AccountDetailsScreen() {
               autoCapitalize="none"
             />
           </Field>
-          <Field label="Phone (used to sign in)">
+          <Field label="Phone (used to sign in)" badge="private">
             <View style={styles.phoneRow}>
               <Text style={styles.readonly}>{user.phone}</Text>
               <TouchableOpacity
@@ -223,9 +274,9 @@ export default function AccountDetailsScreen() {
         </View>
 
         {/* Location */}
-        <Text style={styles.sectionLabel}>Location</Text>
+        <SectionHeader label="Location" badge={favoritesVisible ? "conditional-on" : "conditional-off"} />
         <View style={styles.card}>
-          <Field label="City">
+          <Field label="City" badge={favoritesVisible ? "conditional-on" : "conditional-off"}>
             <TextInput
               style={styles.input}
               value={city}
@@ -234,7 +285,7 @@ export default function AccountDetailsScreen() {
               placeholderTextColor={Colors.light.textMuted}
             />
           </Field>
-          <Field label="Country">
+          <Field label="Country" badge={favoritesVisible ? "conditional-on" : "conditional-off"}>
             <TextInput
               style={styles.input}
               value={country}
@@ -246,9 +297,9 @@ export default function AccountDetailsScreen() {
         </View>
 
         {/* Personal */}
-        <Text style={styles.sectionLabel}>Personal</Text>
+        <SectionHeader label="Personal" badge="private" />
         <View style={styles.card}>
-          <Field label="Gender">
+          <Field label="Gender" badge="private">
             <View style={styles.chipRow}>
               {GENDERS.map((g) => (
                 <Chip
@@ -260,7 +311,7 @@ export default function AccountDetailsScreen() {
               ))}
             </View>
           </Field>
-          <Field label="Birthday (optional)">
+          <Field label="Birthday (optional)" badge="private">
             <TextInput
               style={styles.input}
               value={birthday}
@@ -274,9 +325,13 @@ export default function AccountDetailsScreen() {
         </View>
 
         {/* Dietary */}
-        <Text style={styles.sectionLabel}>Dietary preferences</Text>
+        <SectionHeader label="Dietary preferences" badge={favoritesVisible ? "conditional-on" : "conditional-off"} />
         <View style={styles.card}>
-          <Text style={styles.helper}>Pick anything that applies — gift-givers will see this so they don't pick something you can't enjoy.</Text>
+          <Text style={styles.helper}>
+            {favoritesVisible
+              ? "Gift-givers can see this so they don't pick something you can't enjoy."
+              : "Hidden from gift-givers because Share Favorites is off. Turn it on below to share."}
+          </Text>
           <View style={[styles.chipRow, { marginTop: 10 }]}>
             {DIETARY_OPTIONS.map((d) => (
               <Chip
@@ -290,9 +345,13 @@ export default function AccountDetailsScreen() {
         </View>
 
         {/* Allergies */}
-        <Text style={styles.sectionLabel}>Allergies</Text>
+        <SectionHeader label="Allergies" badge={favoritesVisible ? "conditional-on" : "conditional-off"} />
         <View style={styles.card}>
-          <Text style={styles.helper}>Important: gift-givers always see this regardless of privacy settings.</Text>
+          <Text style={styles.helper}>
+            {favoritesVisible
+              ? "Shared with gift-givers so they avoid anything unsafe. Turn off Share Favorites below to hide."
+              : "Hidden from gift-givers because Share Favorites is off — they won't see your allergies until you turn it back on."}
+          </Text>
           <View style={[styles.chipRow, { marginTop: 10 }]}>
             {ALLERGY_OPTIONS.map((a) => (
               <Chip
@@ -315,8 +374,8 @@ export default function AccountDetailsScreen() {
           </View>
         </View>
 
-        {/* Privacy */}
-        <Text style={styles.sectionLabel}>Sharing</Text>
+        {/* Privacy & Sharing */}
+        <SectionHeader label="Privacy & Sharing" />
         <View
           ref={privacyRef}
           collapsable={false}
@@ -331,8 +390,7 @@ export default function AccountDetailsScreen() {
             <View style={{ flex: 1 }}>
               <Text style={styles.toggleLabel}>Share favorites with gift-givers</Text>
               <Text style={styles.helper}>
-                When on, friends sending you a gift can see your favorite restaurants, dishes,
-                dietary preferences, and allergies. When off, none of these are shared.
+                Controls the "Shared when ON" list below. Other categories are unaffected.
               </Text>
             </View>
             <Switch
@@ -342,6 +400,52 @@ export default function AccountDetailsScreen() {
               thumbColor="#fff"
             />
           </View>
+
+          <View style={styles.divider} />
+
+          <View style={styles.bucketHeaderRow}>
+            <Ionicons name="earth" size={14} color={Colors.primary} />
+            <Text style={[styles.bucketHeader, { color: Colors.primary }]}>Always shared with gift-givers</Text>
+          </View>
+          <BucketItem text="Your display name" />
+
+          <View style={styles.divider} />
+
+          <View style={styles.bucketHeaderRow}>
+            <Ionicons
+              name={favoritesVisible ? "earth" : "eye-off"}
+              size={14}
+              color={favoritesVisible ? Colors.primary : Colors.light.textSecondary}
+            />
+            <Text
+              style={[
+                styles.bucketHeader,
+                { color: favoritesVisible ? Colors.primary : Colors.light.textSecondary },
+              ]}
+            >
+              Shared when toggle is ON  ·  currently {favoritesVisible ? "ON" : "OFF"}
+            </Text>
+          </View>
+          <BucketItem text="City & country" muted={!favoritesVisible} />
+          <BucketItem text="Dietary preferences" muted={!favoritesVisible} />
+          <BucketItem text="Allergies" muted={!favoritesVisible} />
+          <BucketItem text="Favorite restaurants" muted={!favoritesVisible} />
+          <BucketItem text="Favorite dishes & drinks" muted={!favoritesVisible} />
+
+          <View style={styles.divider} />
+
+          <View style={styles.bucketHeaderRow}>
+            <Ionicons name="lock-closed" size={14} color={Colors.light.textSecondary} />
+            <Text style={[styles.bucketHeader, { color: Colors.light.textSecondary }]}>
+              Never shared — only you see these
+            </Text>
+          </View>
+          <BucketItem text="Email address" muted />
+          <BucketItem text="Phone number" muted />
+          <BucketItem text="Birthday" muted />
+          <BucketItem text="Gender" muted />
+          <BucketItem text="Saved payment methods" muted />
+          <BucketItem text="Your gift history" muted />
         </View>
       </ScrollView>
 
@@ -355,11 +459,27 @@ export default function AccountDetailsScreen() {
   );
 }
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
+function Field({ label, badge, children }: { label: string; badge?: BadgeVariant; children: React.ReactNode }) {
   return (
     <View style={{ marginBottom: 14 }}>
-      <Text style={styles.fieldLabel}>{label}</Text>
+      <View style={styles.fieldLabelRow}>
+        <Text style={styles.fieldLabel}>{label}</Text>
+        {badge && <VisibilityBadge variant={badge} />}
+      </View>
       {children}
+    </View>
+  );
+}
+
+function BucketItem({ text, muted = false }: { text: string; muted?: boolean }) {
+  return (
+    <View style={styles.bucketItem}>
+      <Ionicons
+        name={muted ? "remove-circle-outline" : "checkmark-circle"}
+        size={15}
+        color={muted ? Colors.light.textMuted : Colors.primary}
+      />
+      <Text style={[styles.bucketItemText, muted && { color: Colors.light.textSecondary }]}>{text}</Text>
     </View>
   );
 }
@@ -377,7 +497,41 @@ const styles = StyleSheet.create({
   sectionLabel: {
     fontSize: 12, fontFamily: "Inter_600SemiBold",
     color: Colors.light.textMuted, letterSpacing: 0.5, textTransform: "uppercase",
-    marginTop: 22, marginBottom: 10, marginLeft: 4,
+  },
+  sectionHeaderRow: {
+    flexDirection: "row", alignItems: "center", justifyContent: "space-between",
+    gap: 8, marginTop: 22, marginBottom: 10, marginLeft: 4, marginRight: 4,
+  },
+  fieldLabelRow: {
+    flexDirection: "row", alignItems: "center", justifyContent: "space-between",
+    gap: 8, marginBottom: 6,
+  },
+  badge: {
+    flexDirection: "row", alignItems: "center", gap: 4,
+    paddingHorizontal: 7, paddingVertical: 3,
+    borderRadius: 999, borderWidth: 1,
+  },
+  badgeText: {
+    fontSize: 10, fontFamily: "Inter_600SemiBold",
+    letterSpacing: 0.2,
+  },
+  divider: {
+    height: 1, backgroundColor: Colors.light.border,
+    marginVertical: 14,
+  },
+  bucketHeaderRow: {
+    flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 8,
+  },
+  bucketHeader: {
+    fontSize: 12, fontFamily: "Inter_700Bold",
+    letterSpacing: 0.3, textTransform: "uppercase",
+  },
+  bucketItem: {
+    flexDirection: "row", alignItems: "center", gap: 8,
+    paddingVertical: 5, paddingLeft: 2,
+  },
+  bucketItemText: {
+    fontSize: 14, fontFamily: "Inter_500Medium", color: Colors.light.text,
   },
   card: {
     backgroundColor: Colors.light.card, borderRadius: 18,
@@ -386,7 +540,7 @@ const styles = StyleSheet.create({
   },
   fieldLabel: {
     fontSize: 13, fontFamily: "Inter_600SemiBold",
-    color: Colors.light.textSecondary, marginBottom: 6,
+    color: Colors.light.textSecondary,
   },
   input: {
     backgroundColor: Colors.light.surface, borderRadius: 12,
