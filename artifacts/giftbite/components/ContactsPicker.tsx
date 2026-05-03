@@ -20,6 +20,10 @@ import * as Contacts from "expo-contacts";
 import { Colors } from "@/constants/colors";
 import { useApp } from "@/context/AppContext";
 
+const API_BASE = process.env.EXPO_PUBLIC_DOMAIN
+  ? `https://${process.env.EXPO_PUBLIC_DOMAIN}/api`
+  : "/api";
+
 interface ContactResult {
   id: string;
   name: string;
@@ -91,7 +95,21 @@ interface RecentRecipient {
 }
 
 export function ContactsPicker({ visible, onClose, onSelect }: Props) {
-  const { apiPost, apiGet } = useApp();
+  const { apiPost, apiGet, token } = useApp();
+
+  // Build a fetchable URL for another user's profile photo. The /users/:id/photo
+  // endpoint requires auth, and React Native's <Image> can't reliably attach
+  // an Authorization header — so we pass the token as a query param the same
+  // way the profile screen does for its own photo.
+  const buildGiftlyPhotoUrl = useCallback(
+    (userId: string, objectPath: string) => {
+      if (!token) return undefined;
+      return `${API_BASE}/users/${encodeURIComponent(userId)}/photo?token=${encodeURIComponent(
+        token,
+      )}&v=${encodeURIComponent(objectPath)}`;
+    },
+    [token],
+  );
   const [status, setStatus] = useState<"idle" | "loading" | "ready" | "denied">("idle");
   const [contacts, setContacts] = useState<ContactResult[]>([]);
   const [recents, setRecents] = useState<ContactResult[]>([]);
@@ -100,6 +118,10 @@ export function ContactsPicker({ visible, onClose, onSelect }: Props) {
   // Track per-contact invite state so the row can show "Sending…" / "Invited"
   // without blocking the rest of the picker. Keyed by 10-digit phone.
   const [inviteState, setInviteState] = useState<Record<string, "sending" | "sent" | "error">>({});
+  // Track avatar URLs that failed to load (e.g. 404 because the recipient
+  // hid their profile after we cached the photo path) so we can fall back
+  // to initials instead of rendering a blank box.
+  const [failedPhotos, setFailedPhotos] = useState<Record<string, true>>({});
   const [toast, setToast] = useState<{ msg: string; kind: "success" | "error" } | null>(null);
   const toastOpacity = useRef(new Animated.Value(0)).current;
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -344,7 +366,18 @@ export function ContactsPicker({ visible, onClose, onSelect }: Props) {
   const renderItem = ({ item, section }: { item: ContactResult; section: { title: string } }) => {
     const avatarColor = getAvatarColor(item.name);
     const isGiftly = !!item.giftlyUserId;
-    const photo = item.giftlyPhoto || item.photoUri;
+    // Prefer the friend's Giftly profile photo (served via authed endpoint)
+    // over the local address-book photo so senders see the same avatar the
+    // recipient picked. Fall back to the device contact photo, then initials.
+    const giftlyPhotoUrl =
+      item.giftlyUserId && item.giftlyPhoto
+        ? buildGiftlyPhotoUrl(item.giftlyUserId, item.giftlyPhoto)
+        : undefined;
+    // If the Giftly photo fetch previously failed (e.g. recipient hid their
+    // profile or the cached object path is stale), fall back to the local
+    // address-book photo or initials instead of leaving a blank avatar.
+    const giftlyPhotoUsable = giftlyPhotoUrl && !failedPhotos[giftlyPhotoUrl];
+    const photo = giftlyPhotoUsable ? giftlyPhotoUrl : item.photoUri;
     // Invite affordance only for non-Giftly contacts in the "From your contacts"
     // section. Recents and on-Giftly users don't need it.
     const showInvite = !isGiftly && section.title === "From your contacts";
@@ -359,7 +392,17 @@ export function ContactsPicker({ visible, onClose, onSelect }: Props) {
         activeOpacity={0.75}
       >
         {photo ? (
-          <Image source={{ uri: photo }} style={styles.avatar} />
+          <Image
+            source={{ uri: photo }}
+            style={styles.avatar}
+            onError={() => {
+              if (giftlyPhotoUrl && photo === giftlyPhotoUrl) {
+                setFailedPhotos((s) =>
+                  s[giftlyPhotoUrl] ? s : { ...s, [giftlyPhotoUrl]: true },
+                );
+              }
+            }}
+          />
         ) : (
           <View style={[styles.avatar, styles.avatarPlaceholder, { backgroundColor: avatarColor + "22" }]}>
             <Text style={[styles.avatarText, { color: avatarColor }]}>{item.initials}</Text>

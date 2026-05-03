@@ -167,6 +167,68 @@ router.get("/users/me/photo", async (req, res) => {
   }
 });
 
+// Streams another Giftly user's profile photo. Used by the contacts picker
+// and recent-recipients list to render real friend photos instead of initials.
+// Auth required (Bearer or ?token=) so this isn't a fully public endpoint —
+// only signed-in Giftly users can view another member's avatar. Visibility
+// follows the same contract as the public profile lookup: when the target
+// has hidden their profile (favoritesVisible=false) we 404, matching the
+// "profile hidden from gift-givers" behavior.
+router.get("/users/:id/photo", async (req, res) => {
+  try {
+    const header = req.headers.authorization as string | undefined;
+    let token: string | null = null;
+    if (header && header.startsWith("Bearer ")) token = header.slice(7);
+    else if (typeof req.query.token === "string") token = req.query.token;
+    if (!token) {
+      res.status(401).json({ error: "Unauthorized" });
+      return;
+    }
+    const [authToken] = await db
+      .select()
+      .from(authTokensTable)
+      .where(eq(authTokensTable.token, token))
+      .limit(1);
+    if (!authToken || authToken.expiresAt < new Date()) {
+      res.status(401).json({ error: "Token expired or invalid" });
+      return;
+    }
+    const targetId = String(req.params.id);
+    const [target] = await db
+      .select()
+      .from(usersTable)
+      .where(eq(usersTable.id, targetId))
+      .limit(1);
+    if (!target || !target.profilePhoto) {
+      res.status(404).json({ error: "No profile photo" });
+      return;
+    }
+    // Honor the recipient's "Profile hidden" master switch — but always allow
+    // a user to fetch their own photo regardless of that flag.
+    if (target.id !== authToken.userId && target.favoritesVisible === false) {
+      res.status(404).json({ error: "No profile photo" });
+      return;
+    }
+    const file = await objectStorage.getObjectEntityFile(target.profilePhoto);
+    const response = await objectStorage.downloadObject(file);
+    res.status(response.status);
+    response.headers.forEach((value, key) => res.setHeader(key, value));
+    if (response.body) {
+      const nodeStream = Readable.fromWeb(response.body as ReadableStream<Uint8Array>);
+      nodeStream.pipe(res);
+    } else {
+      res.end();
+    }
+  } catch (err) {
+    if (err instanceof ObjectNotFoundError) {
+      res.status(404).json({ error: "Object not found" });
+      return;
+    }
+    req.log.error({ err }, "User photo serve error");
+    res.status(500).json({ error: "Internal server error" });
+  }
+});
+
 // ---- Favorites ----
 
 router.get("/users/me/favorites", requireAuth, async (req, res) => {
