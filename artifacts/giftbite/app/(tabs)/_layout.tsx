@@ -15,7 +15,7 @@ function NativeTabLayout() {
         <Icon sf={{ default: "house", selected: "house.fill" }} />
         <Label>Home</Label>
       </NativeTabs.Trigger>
-      <NativeTabs.Trigger name="search">
+      <NativeTabs.Trigger name="search" hidden>
         <Icon sf={{ default: "magnifyingglass", selected: "magnifyingglass" }} />
         <Label>Browse</Label>
       </NativeTabs.Trigger>
@@ -83,18 +83,7 @@ function ClassicTabLayout() {
             ),
         }}
       />
-      <Tabs.Screen
-        name="search"
-        options={{
-          title: "Browse",
-          tabBarIcon: ({ color, focused }) =>
-            isIOS ? (
-              <SymbolView name="magnifyingglass" tintColor={color} size={24} />
-            ) : (
-              <Ionicons name={focused ? "search" : "search-outline"} size={24} color={color} />
-            ),
-        }}
-      />
+      <Tabs.Screen name="search" options={{ href: null }} />
       <Tabs.Screen
         name="wallet"
         options={{
