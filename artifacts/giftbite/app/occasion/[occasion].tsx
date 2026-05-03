@@ -159,9 +159,20 @@ export default function OccasionScreen() {
           </View>
         ) : (
           <>
-            {items.length > 0 && (
-              <View style={styles.section}>
-                <Text style={styles.sectionTitle}>{occasion.itemsHeading}</Text>
+            <View style={styles.section}>
+              <Text style={styles.sectionTitle}>{occasion.itemsHeading}</Text>
+              {items.length === 0 ? (
+                <View style={styles.sectionEmpty}>
+                  <Text style={styles.sectionEmptyText}>
+                    No matching dishes nearby right now.
+                  </Text>
+                  <TouchableOpacity onPress={() => router.replace("/(tabs)/search")}>
+                    <Text style={[styles.sectionEmptyLink, { color: tint }]}>
+                      Browse all menus →
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              ) : (
                 <ScrollView
                   horizontal
                   showsHorizontalScrollIndicator={false}
@@ -211,12 +222,23 @@ export default function OccasionScreen() {
                     </TouchableOpacity>
                   ))}
                 </ScrollView>
-              </View>
-            )}
+              )}
+            </View>
 
-            {restaurants.length > 0 && (
-              <View style={styles.section}>
-                <Text style={styles.sectionTitle}>{occasion.restaurantsHeading}</Text>
+            <View style={styles.section}>
+              <Text style={styles.sectionTitle}>{occasion.restaurantsHeading}</Text>
+              {restaurants.length === 0 ? (
+                <View style={styles.sectionEmpty}>
+                  <Text style={styles.sectionEmptyText}>
+                    No matching restaurants nearby right now.
+                  </Text>
+                  <TouchableOpacity onPress={() => router.replace("/(tabs)/search")}>
+                    <Text style={[styles.sectionEmptyLink, { color: tint }]}>
+                      Browse all restaurants →
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              ) : (
                 <View style={{ gap: 12, paddingHorizontal: 20 }}>
                   {restaurants.map((r) => (
                     <TouchableOpacity
@@ -270,8 +292,8 @@ export default function OccasionScreen() {
                     </TouchableOpacity>
                   ))}
                 </View>
-              </View>
-            )}
+              )}
+            </View>
           </>
         )}
       </ScrollView>
@@ -341,6 +363,20 @@ const styles = StyleSheet.create({
     fontFamily: "Inter_700Bold",
     color: Colors.light.text,
     paddingHorizontal: 20,
+  },
+  sectionEmpty: {
+    paddingHorizontal: 20,
+    paddingVertical: 12,
+    gap: 6,
+  },
+  sectionEmptyText: {
+    fontSize: 13,
+    fontFamily: "Inter_400Regular",
+    color: Colors.light.textMuted,
+  },
+  sectionEmptyLink: {
+    fontSize: 13,
+    fontFamily: "Inter_600SemiBold",
   },
   itemCard: {
     width: 200,

@@ -136,9 +136,10 @@ router.get("/occasions/:occasion/recommendations", requireAuth, async (req, res)
       return;
     }
 
-    const latRaw = (req.query as any).lat;
-    const lngRaw = (req.query as any).lng;
-    const radiusRaw = (req.query as any).radius;
+    const query = req.query as { lat?: string; lng?: string; radius?: string };
+    const latRaw = query.lat;
+    const lngRaw = query.lng;
+    const radiusRaw = query.radius;
     if ((latRaw === undefined) !== (lngRaw === undefined)) {
       res.status(400).json({ error: "lat and lng must be provided together" });
       return;
@@ -216,11 +217,7 @@ router.get("/occasions/:occasion/recommendations", requireAuth, async (req, res)
 
     // ---- Section A: top matching menu items ----
     const itemRows = await db
-      .select({
-        m: menuItemsTable,
-        r: restaurantsTable,
-        ...(distanceExpr ? { distanceMi: distanceExpr } : {}),
-      })
+      .select({ m: menuItemsTable, r: restaurantsTable })
       .from(menuItemsTable)
       .innerJoin(restaurantsTable, eq(menuItemsTable.restaurantId, restaurantsTable.id))
       .where(and(...baseConds))
@@ -264,27 +261,23 @@ router.get("/occasions/:occasion/recommendations", requireAuth, async (req, res)
         )}) THEN 1 ELSE 0 END`
       : sql<number>`0`;
 
-    const restaurantRows = await db
-      .select({
-        r: restaurantsTable,
-        priceBoost,
-        ...(distanceExpr ? { distanceMi: distanceExpr } : {}),
-      })
-      .from(restaurantsTable)
-      .where(and(...restaurantConds))
-      .orderBy(
-        desc(priceBoost),
-        desc(restaurantsTable.rating),
-        ...(distanceExpr ? [asc(distanceExpr)] : []),
-      )
-      .limit(10);
-
-    const restaurants = restaurantRows.map((row) =>
-      formatRestaurant(
-        row.r,
-        (row as any).distanceMi !== undefined ? Number((row as any).distanceMi) : undefined,
-      ),
-    );
+    const restaurants = distanceExpr
+      ? (
+          await db
+            .select({ r: restaurantsTable, priceBoost, distanceMi: distanceExpr })
+            .from(restaurantsTable)
+            .where(and(...restaurantConds))
+            .orderBy(desc(priceBoost), desc(restaurantsTable.rating), asc(distanceExpr))
+            .limit(10)
+        ).map((row) => formatRestaurant(row.r, Number(row.distanceMi)))
+      : (
+          await db
+            .select({ r: restaurantsTable, priceBoost })
+            .from(restaurantsTable)
+            .where(and(...restaurantConds))
+            .orderBy(desc(priceBoost), desc(restaurantsTable.rating))
+            .limit(10)
+        ).map((row) => formatRestaurant(row.r));
 
     res.json({
       occasion: { slug: spec.slug, label: spec.label },
