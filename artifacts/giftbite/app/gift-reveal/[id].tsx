@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from "react";
+import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import {
   View,
   Text,
@@ -12,6 +12,7 @@ import {
   Image,
   Alert,
   KeyboardAvoidingView,
+  Dimensions,
 } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -19,9 +20,24 @@ import { Ionicons } from "@expo/vector-icons";
 import QRCode from "react-native-qrcode-svg";
 import * as ImagePicker from "expo-image-picker";
 import { useVideoPlayer, VideoView } from "expo-video";
+import {
+  useAudioPlayer,
+  useAudioPlayerStatus,
+  setAudioModeAsync,
+} from "expo-audio";
+import Animated, {
+  useSharedValue,
+  useAnimatedStyle,
+  withTiming,
+  Easing,
+  interpolate,
+} from "react-native-reanimated";
 import { Colors } from "@/constants/colors";
 import { useApp } from "@/context/AppContext";
 import * as Haptics from "expo-haptics";
+import { CoverArtCard } from "@/components/CoverArtCard";
+import { HandwrittenMessageInput } from "@/components/HandwrittenMessageInput";
+import { getCoverArtTheme, themeIdForOccasion } from "@/lib/coverArtThemes";
 
 const DEFAULT_THANK_YOU = "Thank you so much! That meal was incredible 😊";
 const API_BASE = process.env.EXPO_PUBLIC_DOMAIN
@@ -132,22 +148,13 @@ export default function GiftRevealScreen() {
           </View>
         )}
 
-        {/* Gift envelope reveal */}
+        {/* Cover art reveal — full-bleed wrap that flips open to expose the
+            handwritten note. Recipients tap to "open" once, then the note
+            and (auto-playing) voice memo are revealed. */}
+        <CoverArtReveal gift={gift} token={token} isRecipient={!!isRecipient} />
+
+        {/* Gift items + restaurant */}
         <View style={styles.giftCard}>
-          <View style={styles.giftCardHeader}>
-            <Ionicons name="gift" size={32} color={Colors.primary} />
-            {gift.senderName && (
-              <Text style={styles.fromText}>A gift from {gift.senderName}</Text>
-            )}
-          </View>
-
-          {gift.message && (
-            <View style={styles.messageBox}>
-              <Text style={styles.messageLabel}>Personal message</Text>
-              <Text style={styles.messageText}>"{gift.message}"</Text>
-            </View>
-          )}
-
           <View style={styles.giftDetails}>
             <Text style={styles.restaurantName}>{gift.restaurantName}</Text>
             {gift.occasion && (
@@ -282,6 +289,430 @@ export default function GiftRevealScreen() {
     </View>
   );
 }
+
+// ----------- Cover-art reveal + voice memo -----------
+
+/**
+ * Renders the gift's themed cover art as a full-bleed envelope. On first
+ * mount it animates in (fade + slide) and shows a "Tap to open" prompt; on
+ * tap it flips/scales away to expose the handwritten note. If the gift
+ * carries a voice memo, it auto-plays once the cover opens (with a mute
+ * toggle the recipient can use to silence it).
+ *
+ * Falls back gracefully when there is no message + no memo + no theme set
+ * (renders nothing) so older gifts don't show an empty envelope.
+ */
+function CoverArtReveal({
+  gift,
+  token,
+  isRecipient,
+}: {
+  gift: any;
+  token: string | null;
+  isRecipient: boolean;
+}) {
+  const theme = useMemo(
+    () => getCoverArtTheme(gift?.coverArtTheme || themeIdForOccasion(gift?.occasion)),
+    [gift?.coverArtTheme, gift?.occasion],
+  );
+  const screenWidth = Dimensions.get("window").width;
+  const cardWidth = Math.min(screenWidth - 40, 360);
+  const cardHeight = Math.round(cardWidth * 1.25);
+
+  // Recipients see the wrap closed by default and tap to open. Senders (or
+  // anyone viewing their own outgoing gift) see it pre-opened — they wrote
+  // it, so the reveal moment isn't for them.
+  const [opened, setOpened] = useState(!isRecipient);
+  const [muted, setMuted] = useState(false);
+
+  // Reanimated shared values driving the open animation.
+  const flip = useSharedValue(opened ? 1 : 0);
+  const enter = useSharedValue(0);
+  useEffect(() => {
+    enter.value = withTiming(1, { duration: 480, easing: Easing.out(Easing.cubic) });
+    if (opened) flip.value = 1;
+  }, []); // eslint-disable-line
+
+  const open = () => {
+    if (opened) return;
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    flip.value = withTiming(1, { duration: 720, easing: Easing.inOut(Easing.cubic) });
+    setTimeout(() => setOpened(true), 380);
+  };
+
+  const coverStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(enter.value, [0, 1], [0, 1]) *
+      interpolate(flip.value, [0, 0.55, 1], [1, 1, 0]),
+    transform: [
+      { perspective: 1000 },
+      { translateY: interpolate(enter.value, [0, 1], [24, 0]) },
+      { rotateY: `${interpolate(flip.value, [0, 1], [0, -110])}deg` },
+      { scale: interpolate(flip.value, [0, 1], [1, 0.92]) },
+    ],
+  }));
+
+  const noteStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(flip.value, [0, 0.6, 1], [0, 0, 1]),
+    transform: [{ translateY: interpolate(flip.value, [0, 1], [16, 0]) }],
+  }));
+
+  // Voice memo playback. expo-audio's `useAudioPlayer` accepts a remote
+  // URL — we point it at the auth-protected /voice-memo endpoint with a
+  // query token so the recipient can stream without extra headers.
+  const memoUrl = useMemo(() => {
+    if (!gift?.voiceMemoUrl) return null;
+    return `${API_BASE}/gifts/${gift.id}/voice-memo${
+      token ? `?token=${encodeURIComponent(token)}` : ""
+    }`;
+  }, [gift?.voiceMemoUrl, gift?.id, token]);
+
+  const player = useAudioPlayer(memoUrl ? { uri: memoUrl } : null);
+  const status = useAudioPlayerStatus(player);
+  const autoplayedRef = useRef(false);
+
+  useEffect(() => {
+    setAudioModeAsync({ playsInSilentMode: true }).catch(() => {});
+  }, []);
+
+  // Auto-play the memo the first time the cover opens. After that the user
+  // controls playback via the play/pause button.
+  useEffect(() => {
+    if (!opened || !memoUrl || autoplayedRef.current) return;
+    autoplayedRef.current = true;
+    try {
+      player.volume = muted ? 0 : 1;
+      player.play();
+    } catch {
+      /* noop */
+    }
+  }, [opened, memoUrl]); // eslint-disable-line
+
+  useEffect(() => {
+    try {
+      player.volume = muted ? 0 : 1;
+    } catch {
+      /* noop */
+    }
+  }, [muted]); // eslint-disable-line
+
+  const togglePlay = () => {
+    if (!memoUrl) return;
+    if (status.playing) {
+      player.pause();
+    } else {
+      const cur = status.currentTime ?? 0;
+      const dur = status.duration ?? 0;
+      if (dur > 0 && cur >= dur - 0.1) {
+        player.seekTo(0);
+      }
+      player.play();
+    }
+  };
+
+  const hasAnything =
+    !!gift?.coverArtTheme || !!gift?.message || !!gift?.voiceMemoUrl || !!gift?.senderName;
+  if (!hasAnything) return null;
+
+  const memoSeconds = gift?.voiceMemoSeconds || 0;
+  const elapsed = Math.min(memoSeconds, Math.floor(status.currentTime || 0));
+
+  return (
+    <View style={revealStyles.wrap}>
+      {/* The cover */}
+      {!opened && (
+        <TouchableOpacity activeOpacity={0.9} onPress={open}>
+          <Animated.View style={[{ width: cardWidth, height: cardHeight }, coverStyle]}>
+            <CoverArtCard
+              theme={theme}
+              width={cardWidth}
+              height={cardHeight}
+              showLabel
+              recipientName={gift.recipientName}
+              occasion={gift.occasion}
+            />
+            <View style={revealStyles.tapHint}>
+              <Ionicons name="hand-left" size={14} color="#fff" />
+              <Text style={revealStyles.tapHintText}>Tap to open</Text>
+            </View>
+          </Animated.View>
+        </TouchableOpacity>
+      )}
+
+      {/* The note + voice memo */}
+      {opened && (
+        <Animated.View style={[revealStyles.noteWrap, noteStyle, { width: cardWidth }]}>
+          {gift.senderName && (
+            <Text style={[revealStyles.fromText, { color: theme.accent }]}>
+              A gift from {gift.senderName}
+            </Text>
+          )}
+
+          <HandwrittenMessageInput
+            value={gift.message || ""}
+            onChangeText={() => {}}
+            theme={theme}
+            recipientName={gift.recipientName}
+            senderName={gift.senderName}
+            placeholder="(no message)"
+            editable={false}
+          />
+
+          {memoUrl && (
+            <VoiceMemoPlayback
+              theme={theme}
+              status={status}
+              player={player}
+              memoSeconds={memoSeconds}
+              elapsed={elapsed}
+              onTogglePlay={togglePlay}
+              muted={muted}
+              onToggleMute={() => setMuted((m) => !m)}
+              senderName={gift.senderName}
+              autoplayed={autoplayedRef.current}
+            />
+          )}
+        </Animated.View>
+      )}
+    </View>
+  );
+}
+
+/**
+ * Voice memo card with play/pause, mute toggle, and a tap-to-seek scrubber.
+ * The scrubber is a layout-driven progress bar — tapping or dragging on it
+ * seeks to that position via `player.seekTo`. Avoids pulling in a heavier
+ * slider library and works on web + native.
+ */
+function VoiceMemoPlayback({
+  theme,
+  status,
+  player,
+  memoSeconds,
+  elapsed,
+  onTogglePlay,
+  muted,
+  onToggleMute,
+  senderName,
+  autoplayed,
+}: {
+  theme: ReturnType<typeof getCoverArtTheme>;
+  status: { playing: boolean; currentTime?: number; duration?: number };
+  player: { seekTo: (s: number) => void };
+  memoSeconds: number;
+  elapsed: number;
+  onTogglePlay: () => void;
+  muted: boolean;
+  onToggleMute: () => void;
+  senderName?: string | null;
+  autoplayed: boolean;
+}) {
+  const [barWidth, setBarWidth] = useState(0);
+  const duration = Math.max(
+    status.duration && Number.isFinite(status.duration) ? status.duration : 0,
+    memoSeconds || 0,
+  );
+  const cur = Math.max(0, Math.min(duration || 0, status.currentTime || 0));
+  const progress = duration > 0 ? cur / duration : 0;
+
+  const seekFromX = (x: number) => {
+    if (!duration || barWidth <= 0) return;
+    const clamped = Math.max(0, Math.min(barWidth, x));
+    const target = (clamped / barWidth) * duration;
+    try {
+      player.seekTo(target);
+      Haptics.selectionAsync();
+    } catch {
+      /* noop */
+    }
+  };
+
+  const fmt = (s: number) => {
+    const total = Math.max(0, Math.round(s));
+    const m = Math.floor(total / 60);
+    const sec = total % 60;
+    return `${m}:${sec.toString().padStart(2, "0")}`;
+  };
+
+  return (
+    <View
+      style={[
+        revealStyles.memoCard,
+        { borderColor: theme.accent + "55", backgroundColor: theme.paper },
+      ]}
+    >
+      <View style={revealStyles.memoTopRow}>
+        <TouchableOpacity
+          onPress={onTogglePlay}
+          style={[revealStyles.memoPlay, { backgroundColor: theme.accent }]}
+          activeOpacity={0.85}
+        >
+          <Ionicons name={status.playing ? "pause" : "play"} size={20} color="#fff" />
+        </TouchableOpacity>
+        <View style={{ flex: 1 }}>
+          <Text style={[revealStyles.memoTitle, { color: theme.ink }]}>
+            Voice memo from {senderName || "the sender"}
+          </Text>
+          <Text style={revealStyles.memoSub}>
+            {status.playing
+              ? `Playing · ${elapsed}s${memoSeconds ? ` / ${memoSeconds}s` : ""}`
+              : memoSeconds
+                ? `${memoSeconds}s · tap to ${autoplayed ? "replay" : "play"}`
+                : "Tap to play"}
+          </Text>
+        </View>
+        <TouchableOpacity onPress={onToggleMute} style={revealStyles.memoMute} hitSlop={10}>
+          <Ionicons
+            name={muted ? "volume-mute" : "volume-high"}
+            size={20}
+            color={theme.accent}
+          />
+        </TouchableOpacity>
+      </View>
+
+      {/* Tap-to-seek scrubber. Captures bar width via onLayout, then maps
+          touch x → playback position. Drag-to-scrub also works because the
+          underlying View receives move events (responder system). */}
+      <View
+        style={revealStyles.scrubRow}
+        onStartShouldSetResponder={() => true}
+        onMoveShouldSetResponder={() => true}
+        onResponderGrant={(e) => seekFromX(e.nativeEvent.locationX)}
+        onResponderMove={(e) => seekFromX(e.nativeEvent.locationX)}
+        onLayout={(e) => setBarWidth(e.nativeEvent.layout.width)}
+      >
+        <View style={[revealStyles.scrubTrack, { backgroundColor: theme.accent + "22" }]}>
+          <View
+            style={[
+              revealStyles.scrubFill,
+              {
+                width: `${Math.round(progress * 100)}%`,
+                backgroundColor: theme.accent,
+              },
+            ]}
+          />
+          {duration > 0 && (
+            <View
+              style={[
+                revealStyles.scrubKnob,
+                {
+                  left: `${Math.round(progress * 100)}%`,
+                  backgroundColor: theme.accent,
+                },
+              ]}
+            />
+          )}
+        </View>
+      </View>
+
+      <View style={revealStyles.scrubLabels}>
+        <Text style={[revealStyles.scrubLabel, { color: theme.ink }]}>{fmt(cur)}</Text>
+        <Text style={[revealStyles.scrubLabel, { color: theme.ink + "99" }]}>
+          {fmt(duration)}
+        </Text>
+      </View>
+    </View>
+  );
+}
+
+const revealStyles = StyleSheet.create({
+  wrap: {
+    alignItems: "center",
+    paddingHorizontal: 20,
+    paddingTop: 8,
+    paddingBottom: 20,
+  },
+  tapHint: {
+    position: "absolute",
+    bottom: 16,
+    alignSelf: "center",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 999,
+    backgroundColor: "rgba(0,0,0,0.42)",
+  },
+  tapHintText: {
+    color: "#fff",
+    fontSize: 12,
+    fontFamily: "Inter_600SemiBold",
+    letterSpacing: 0.4,
+  },
+  noteWrap: {
+    gap: 14,
+    alignItems: "stretch",
+  },
+  fromText: {
+    fontSize: 18,
+    fontFamily: "Caveat_700Bold",
+    textAlign: "center",
+  },
+  memoCard: {
+    padding: 14,
+    borderRadius: 16,
+    borderWidth: 1.5,
+    gap: 10,
+  },
+  memoTopRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+  },
+  scrubRow: {
+    paddingVertical: 8,
+  },
+  scrubTrack: {
+    height: 6,
+    borderRadius: 3,
+    position: "relative",
+  },
+  scrubFill: {
+    height: 6,
+    borderRadius: 3,
+  },
+  scrubKnob: {
+    position: "absolute",
+    top: -5,
+    width: 16,
+    height: 16,
+    borderRadius: 8,
+    marginLeft: -8,
+    shadowColor: "#000",
+    shadowOpacity: 0.18,
+    shadowOffset: { width: 0, height: 1 },
+    shadowRadius: 2,
+    elevation: 2,
+  },
+  scrubLabels: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+  },
+  scrubLabel: {
+    fontSize: 11,
+    fontFamily: "Inter_500Medium",
+  },
+  memoPlay: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  memoTitle: { fontSize: 14, fontFamily: "Inter_700Bold" },
+  memoSub: {
+    marginTop: 2,
+    fontSize: 12,
+    fontFamily: "Inter_400Regular",
+    color: Colors.light.textMuted,
+  },
+  memoMute: {
+    width: 36,
+    height: 36,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+});
 
 // ----------- Thank-you bottom sheet -----------
 

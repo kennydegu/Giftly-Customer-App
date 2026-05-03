@@ -43,6 +43,13 @@ export const giftsTable = pgTable("gifts", {
   thankYouMediaUrl: text("thank_you_media_url"),
   thankYouMediaType: text("thank_you_media_type"),
   thankYouSentAt: timestamp("thank_you_sent_at"),
+  // Gift wrapping: cover-art theme id, optional voice memo (objectPath URL +
+  // duration in whole seconds, capped at 30s). The theme id maps to the
+  // `COVER_ART_THEMES` config in the mobile app and drives both the wrapping
+  // step in the builder and the recipient's reveal animation.
+  coverArtTheme: text("cover_art_theme"),
+  voiceMemoUrl: text("voice_memo_url"),
+  voiceMemoSeconds: integer("voice_memo_seconds"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });

@@ -19,6 +19,10 @@ import { useApp, type PublicProfile } from "@/context/AppContext";
 import * as Haptics from "expo-haptics";
 import { ContactsPicker } from "@/components/ContactsPicker";
 import { RecipientHintCard, buildHintSentence } from "@/components/RecipientHintCard";
+import { GiftWrapStep } from "@/components/GiftWrapStep";
+import type { RecordedMemo } from "@/components/VoiceMemoRecorder";
+import { themeIdForOccasion } from "@/lib/coverArtThemes";
+import { uploadVoiceMemo } from "@/lib/voiceMemoUpload";
 
 const OCCASIONS = [
   "Birthday", "Anniversary", "Congrats", "Thank You",
@@ -94,6 +98,20 @@ export default function GiftBuilderScreen() {
   // Birthday-scheduled delivery: when toggled on, the gift is held until the
   // recipient's next birthday and notifications fire that morning.
   const [scheduleForBirthday, setScheduleForBirthday] = useState(false);
+  // Gift-wrap state. coverArtTheme tracks which themed envelope/card the
+  // recipient sees on the reveal screen, voiceMemo holds a local recording
+  // until checkout (uploaded to GCS just before POST /gifts).
+  const [coverArtTheme, setCoverArtTheme] = useState<string>(() => themeIdForOccasion(""));
+  const [voiceMemo, setVoiceMemo] = useState<RecordedMemo | null>(null);
+  const [coverArtTouched, setCoverArtTouched] = useState(false);
+
+  // When the sender picks an occasion (and hasn't already manually picked a
+  // cover), suggest a matching theme so the wrap auto-aligns with the vibe.
+  useEffect(() => {
+    if (!coverArtTouched) {
+      setCoverArtTheme(themeIdForOccasion(occasion));
+    }
+  }, [occasion, coverArtTouched]);
 
   React.useEffect(() => {
     if (cartRestaurantId) {
@@ -210,6 +228,27 @@ export default function GiftBuilderScreen() {
     setLoading(true);
     try {
       const useScheduled = scheduleForBirthday && nextBirthday;
+
+      // Upload the voice memo (if present) before creating the gift so the
+      // server stores the resulting objectPath alongside the rest of the
+      // gift wrap. We deliberately do this before POST /gifts so a failed
+      // upload aborts the whole flow rather than leaving an orphan gift.
+      let voiceMemoUrl: string | undefined;
+      let voiceMemoSeconds: number | undefined;
+      if (voiceMemo) {
+        try {
+          voiceMemoUrl = await uploadVoiceMemo(apiPost, voiceMemo.uri);
+          voiceMemoSeconds = voiceMemo.durationSeconds;
+        } catch (e) {
+          Alert.alert(
+            "Voice memo upload failed",
+            e instanceof Error ? e.message : "Please try again or send without a voice memo.",
+          );
+          setLoading(false);
+          return;
+        }
+      }
+
       const giftData = {
         restaurantId: cartRestaurantId,
         recipientPhone: getE164(),
@@ -218,6 +257,9 @@ export default function GiftBuilderScreen() {
         occasion: occasion || undefined,
         items: cart.map((i) => ({ menuItemId: i.menuItemId, quantity: i.quantity })),
         scheduledFor: useScheduled ? nextBirthday!.toISOString() : undefined,
+        coverArtTheme,
+        voiceMemoUrl,
+        voiceMemoSeconds,
       };
 
       const result = await apiPost("/gifts", giftData);
@@ -675,21 +717,21 @@ export default function GiftBuilderScreen() {
           </ScrollView>
         </View>
 
-        {/* Message */}
+        {/* Wrap your gift — cover art, handwritten note, voice memo */}
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Personal Message</Text>
-          <TextInput
-            style={styles.messageInput}
-            value={message}
-            onChangeText={setMessage}
-            placeholder="Write something heartfelt..."
-            placeholderTextColor={Colors.light.textMuted}
-            multiline
-            numberOfLines={4}
-            textAlignVertical="top"
-            maxLength={280}
+          <GiftWrapStep
+            themeId={coverArtTheme}
+            onThemeChange={(id) => {
+              setCoverArtTouched(true);
+              setCoverArtTheme(id);
+            }}
+            message={message}
+            onMessageChange={setMessage}
+            voiceMemo={voiceMemo}
+            onVoiceMemoChange={setVoiceMemo}
+            recipientName={recipientName}
+            occasion={occasion}
           />
-          <Text style={styles.charCount}>{message.length}/280</Text>
         </View>
 
         {/* Price breakdown */}

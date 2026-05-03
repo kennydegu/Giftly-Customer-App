@@ -20,6 +20,10 @@ import { Colors } from "@/constants/colors";
 import { useApp } from "@/context/AppContext";
 import * as Haptics from "expo-haptics";
 import { ContactsPicker } from "@/components/ContactsPicker";
+import { GiftWrapStep } from "@/components/GiftWrapStep";
+import type { RecordedMemo } from "@/components/VoiceMemoRecorder";
+import { themeIdForOccasion } from "@/lib/coverArtThemes";
+import { uploadVoiceMemo } from "@/lib/voiceMemoUpload";
 
 const OCCASIONS = [
   "Birthday", "Anniversary", "Congrats", "Thank You",
@@ -77,6 +81,14 @@ export default function CoverTabScreen() {
   const [showContacts, setShowContacts] = useState(false);
   const [showManualEntry, setShowManualEntry] = useState(Platform.OS === "web");
   const [ctaHeight, setCtaHeight] = useState(0);
+  // Gift-wrap state — same shape as gift-builder (cover art + voice memo).
+  const [coverArtTheme, setCoverArtTheme] = useState<string>(() => themeIdForOccasion(""));
+  const [voiceMemo, setVoiceMemo] = useState<RecordedMemo | null>(null);
+  const [coverArtTouched, setCoverArtTouched] = useState(false);
+
+  React.useEffect(() => {
+    if (!coverArtTouched) setCoverArtTheme(themeIdForOccasion(occasion));
+  }, [occasion, coverArtTouched]);
 
   const topPad = insets.top + (Platform.OS === "web" ? 67 : 0);
 
@@ -176,6 +188,22 @@ export default function CoverTabScreen() {
 
     setSubmitting(true);
     try {
+      // Upload voice memo (if any) before creating the gift — same pattern
+      // as the menu builder so a failed upload aborts the flow before we
+      // create a gift row missing its memo.
+      let voiceMemoUrl: string | undefined;
+      let voiceMemoSeconds: number | undefined;
+      if (voiceMemo) {
+        try {
+          voiceMemoUrl = await uploadVoiceMemo(apiPost, voiceMemo.uri);
+          voiceMemoSeconds = voiceMemo.durationSeconds;
+        } catch (e: any) {
+          Alert.alert("Voice memo upload failed", e?.message || "Please try again.");
+          setSubmitting(false);
+          return;
+        }
+      }
+
       const result = await apiPost("/gifts", {
         restaurantId: selectedRestaurant.id,
         recipientPhone: `+1${digits}`,
@@ -186,6 +214,9 @@ export default function CoverTabScreen() {
         checkNumber: checkData?.checkNumber || checkNumber.trim(),
         tabItems: giftItems,
         tabSubtotal: subtotal,
+        coverArtTheme,
+        voiceMemoUrl,
+        voiceMemoSeconds,
       });
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       router.replace({ pathname: "/checkout", params: { giftId: result.gift?.id } });
@@ -560,19 +591,19 @@ export default function CoverTabScreen() {
             </View>
 
             <View style={styles.section}>
-              <Text style={styles.inputLabel}>Personal message (optional)</Text>
-              <TextInput
-                style={styles.messageInput}
-                value={message}
-                onChangeText={setMessage}
-                placeholder="Write something heartfelt..."
-                placeholderTextColor={Colors.light.textMuted}
-                multiline
-                numberOfLines={4}
-                textAlignVertical="top"
-                maxLength={280}
+              <GiftWrapStep
+                themeId={coverArtTheme}
+                onThemeChange={(id) => {
+                  setCoverArtTouched(true);
+                  setCoverArtTheme(id);
+                }}
+                message={message}
+                onMessageChange={setMessage}
+                voiceMemo={voiceMemo}
+                onVoiceMemoChange={setVoiceMemo}
+                recipientName={recipientName}
+                occasion={occasion}
               />
-              <Text style={styles.charCount}>{message.length}/280</Text>
             </View>
 
             {/* Final summary */}

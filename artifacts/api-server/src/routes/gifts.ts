@@ -71,6 +71,9 @@ function formatGift(
     thankYouMediaUrl: g.thankYouMediaUrl ?? undefined,
     thankYouMediaType: (g.thankYouMediaType as "photo" | "video" | null) ?? undefined,
     thankYouSentAt: g.thankYouSentAt?.toISOString(),
+    coverArtTheme: g.coverArtTheme ?? undefined,
+    voiceMemoUrl: g.voiceMemoUrl ?? undefined,
+    voiceMemoSeconds: g.voiceMemoSeconds ?? undefined,
     createdAt: g.createdAt.toISOString(),
   };
 }
@@ -143,6 +146,11 @@ router.post("/gifts", requireAuth, async (req, res) => {
       scheduledFor,
       // Tab-cover fields
       giftType, checkNumber, tabItems, tabSubtotal,
+      // Gift wrapping fields. coverArtTheme is a theme id from the mobile
+      // COVER_ART_THEMES config; voiceMemoUrl is an objectPath (or raw GCS
+      // URL) returned from POST /gifts/voice-upload + voiceMemoSeconds is
+      // the memo length, capped at 30s.
+      coverArtTheme, voiceMemoUrl, voiceMemoSeconds,
     } = req.body;
 
     if (!recipientPhone || !restaurantId) {
@@ -261,6 +269,22 @@ router.post("/gifts", requireAuth, async (req, res) => {
       expirationDate,
       giftType: isTab ? "tab" : "menu",
       checkNumber: isTab ? (checkNumber || undefined) : undefined,
+      coverArtTheme: typeof coverArtTheme === "string" && coverArtTheme.length > 0
+        ? coverArtTheme.slice(0, 64)
+        : null,
+      voiceMemoUrl: typeof voiceMemoUrl === "string" && voiceMemoUrl.length > 0
+        ? (() => {
+            try {
+              return objectStorage.normalizeObjectEntityPath(voiceMemoUrl);
+            } catch {
+              return voiceMemoUrl;
+            }
+          })()
+        : null,
+      voiceMemoSeconds:
+        typeof voiceMemoSeconds === "number" && Number.isFinite(voiceMemoSeconds)
+          ? Math.max(1, Math.min(30, Math.round(voiceMemoSeconds)))
+          : null,
     });
 
     // Send the recipient SMS now — UNLESS the gift is scheduled for a future
@@ -499,6 +523,113 @@ router.post("/gifts/redeem", requireAuth, async (req, res) => {
  *      either the sender or the recipient.
  */
 
+// Inline auth that also accepts ?token=... in the query string. The mobile
+// VideoView / Image / Audio components stream these URLs directly and can't
+// attach an Authorization header, so they use the query-string fallback.
+// Defined above its first use so it does not rely on hoisting.
+async function requireAuthAllowQueryToken(
+  req: any,
+  res: any,
+  next: () => void,
+) {
+  const header = req.headers.authorization as string | undefined;
+  let token: string | null = null;
+  if (header && header.startsWith("Bearer ")) token = header.slice(7);
+  else if (typeof req.query.token === "string") token = req.query.token;
+  if (!token) {
+    res.status(401).json({ error: "Unauthorized" });
+    return;
+  }
+  try {
+    const [authToken] = await db
+      .select()
+      .from(authTokensTable)
+      .where(eq(authTokensTable.token, token))
+      .limit(1);
+    if (!authToken || authToken.expiresAt < new Date()) {
+      res.status(401).json({ error: "Token expired or invalid" });
+      return;
+    }
+    const [user] = await db
+      .select()
+      .from(usersTable)
+      .where(eq(usersTable.id, authToken.userId))
+      .limit(1);
+    if (!user) {
+      res.status(401).json({ error: "User not found" });
+      return;
+    }
+    req.user = user;
+    next();
+  } catch (err) {
+    req.log.error({ err }, "auth-with-query-token error");
+    res.status(500).json({ error: "Internal server error" });
+  }
+}
+
+/**
+ * Voice memo upload endpoint. Returns a presigned PUT URL the mobile client
+ * uses to upload a recorded audio clip (m4a/aac) directly to GCS, plus the
+ * objectPath the client should send back as `voiceMemoUrl` on POST /gifts.
+ *
+ * The actual audio is streamed back to recipients via
+ * GET /gifts/:id/voice-memo (auth-protected, sender-or-recipient only).
+ */
+router.post("/gifts/voice-upload", requireAuth, async (_req, res) => {
+  try {
+    const uploadURL = await objectStorage.getObjectEntityUploadURL();
+    const objectPath = objectStorage.normalizeObjectEntityPath(uploadURL);
+    res.json({ uploadURL, objectPath });
+  } catch (err) {
+    (_req as any).log?.error({ err }, "Voice memo upload URL error");
+    res.status(500).json({ error: "Failed to generate upload URL" });
+  }
+});
+
+router.get("/gifts/:id/voice-memo", requireAuthAllowQueryToken, async (req, res) => {
+  try {
+    const user = (req as any).user;
+    const [gift] = await db
+      .select()
+      .from(giftsTable)
+      .where(eq(giftsTable.id, req.params.id))
+      .limit(1);
+    if (!gift) {
+      res.status(404).json({ error: "Gift not found" });
+      return;
+    }
+    const isParty =
+      gift.senderId === user.id ||
+      gift.recipientPhone === user.phone ||
+      gift.recipientId === user.id;
+    if (!isParty) {
+      res.status(403).json({ error: "Forbidden" });
+      return;
+    }
+    if (!gift.voiceMemoUrl) {
+      res.status(404).json({ error: "No voice memo" });
+      return;
+    }
+    const file = await objectStorage.getObjectEntityFile(gift.voiceMemoUrl);
+    const response = await objectStorage.downloadObject(file);
+    res.status(response.status);
+    response.headers.forEach((value, key) => res.setHeader(key, value));
+    if (response.body) {
+      const nodeStream = Readable.fromWeb(response.body as ReadableStream<Uint8Array>);
+      nodeStream.pipe(res);
+    } else {
+      res.end();
+    }
+  } catch (err) {
+    if (err instanceof ObjectNotFoundError) {
+      res.status(404).json({ error: "Object not found" });
+      return;
+    }
+    req.log.error({ err }, "Voice memo serve error");
+    res.status(500).json({ error: "Internal server error" });
+  }
+});
+
 router.post("/gifts/:id/thank-you/upload", requireAuth, async (req, res) => {
   try {
     const user = (req as any).user;
@@ -625,49 +756,6 @@ router.post("/gifts/:id/thank-you", requireAuth, async (req, res) => {
     res.status(500).json({ error: "Internal server error" });
   }
 });
-
-// Inline auth that also accepts ?token=... in the query string. The mobile
-// VideoView / Image components stream this URL directly and can't attach an
-// Authorization header, so they use the query-string fallback instead.
-async function requireAuthAllowQueryToken(
-  req: any,
-  res: any,
-  next: () => void,
-) {
-  const header = req.headers.authorization as string | undefined;
-  let token: string | null = null;
-  if (header && header.startsWith("Bearer ")) token = header.slice(7);
-  else if (typeof req.query.token === "string") token = req.query.token;
-  if (!token) {
-    res.status(401).json({ error: "Unauthorized" });
-    return;
-  }
-  try {
-    const [authToken] = await db
-      .select()
-      .from(authTokensTable)
-      .where(eq(authTokensTable.token, token))
-      .limit(1);
-    if (!authToken || authToken.expiresAt < new Date()) {
-      res.status(401).json({ error: "Token expired or invalid" });
-      return;
-    }
-    const [user] = await db
-      .select()
-      .from(usersTable)
-      .where(eq(usersTable.id, authToken.userId))
-      .limit(1);
-    if (!user) {
-      res.status(401).json({ error: "User not found" });
-      return;
-    }
-    req.user = user;
-    next();
-  } catch (err) {
-    req.log.error({ err }, "thank-you media auth error");
-    res.status(500).json({ error: "Internal server error" });
-  }
-}
 
 router.get("/gifts/:id/thank-you/media", requireAuthAllowQueryToken, async (req, res) => {
   try {

@@ -52,7 +52,8 @@
         {
           "color": "#E8442A"
         }
-      ]
+      ],
+      "expo-audio"
     ],
     "notification": {
       "iosDisplayInForeground": true,

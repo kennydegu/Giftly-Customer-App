@@ -56,8 +56,10 @@
     "zod-validation-error": "^3.4.0"
   },
   "dependencies": {
+    "@expo-google-fonts/caveat": "^0.4.2",
     "@react-navigation/bottom-tabs": "^7.15.11",
     "@stripe/stripe-react-native": "^0.65.0",
+    "expo-audio": "~1.1.1",
     "expo-camera": "~17.0.10",
     "expo-contacts": "~15.0.11",
     "expo-device": "~8.0.10",
