@@ -9,12 +9,15 @@ import {
   ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
+  Alert,
+  Linking,
 } from "react-native";
 import { router, useLocalSearchParams, Stack } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Haptics from "expo-haptics";
+import * as Location from "expo-location";
 import { Colors } from "@/constants/colors";
 import { useApp } from "@/context/AppContext";
 
@@ -40,6 +43,7 @@ export default function LocationSearchScreen() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [recent, setRecent] = useState<RecentLocation[]>([]);
+  const [gpsLoading, setGpsLoading] = useState(false);
 
   useEffect(() => {
     AsyncStorage.getItem(RECENT_KEY)
@@ -75,6 +79,77 @@ export default function LocationSearchScreen() {
         query: loc.query,
       },
     });
+  };
+
+  const showPermissionDeniedAlert = () => {
+    if (Platform.OS === "web") {
+      setError(
+        "Location permission denied. Enable location access in your browser settings, or enter a city or ZIP below.",
+      );
+      return;
+    }
+    Alert.alert(
+      "Location permission needed",
+      "To find restaurants near you, allow Giftly to access your location in Settings. You can also enter a city or ZIP instead.",
+      [
+        { text: "Not now", style: "cancel" },
+        { text: "Open Settings", onPress: () => Linking.openSettings() },
+      ],
+    );
+  };
+
+  const useCurrentLocation = async () => {
+    if (gpsLoading) return;
+    setError(null);
+    setGpsLoading(true);
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    try {
+      if (Platform.OS === "web") {
+        if (!("geolocation" in navigator)) {
+          setError("Your browser does not support location. Enter a city or ZIP instead.");
+          return;
+        }
+        const coords = await new Promise<{ latitude: number; longitude: number }>(
+          (resolve, reject) => {
+            navigator.geolocation.getCurrentPosition(
+              (pos) => resolve({ latitude: pos.coords.latitude, longitude: pos.coords.longitude }),
+              (err) => reject(err),
+              { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 },
+            );
+          },
+        );
+        goToNearby({
+          query: "",
+          label: "Current location",
+          lat: coords.latitude,
+          lng: coords.longitude,
+        });
+        return;
+      }
+
+      const { status } = await Location.requestForegroundPermissionsAsync();
+      if (status !== "granted") {
+        showPermissionDeniedAlert();
+        return;
+      }
+      const pos = await Location.getCurrentPositionAsync({
+        accuracy: Location.Accuracy.Balanced,
+      });
+      goToNearby({
+        query: "",
+        label: "Current location",
+        lat: pos.coords.latitude,
+        lng: pos.coords.longitude,
+      });
+    } catch (e: any) {
+      if (Platform.OS === "web" && e && typeof e === "object" && "code" in e && e.code === 1) {
+        showPermissionDeniedAlert();
+      } else {
+        setError("Couldn't get your location. Try again or enter a city or ZIP below.");
+      }
+    } finally {
+      setGpsLoading(false);
+    }
   };
 
   const validate = (q: string): string | null => {
@@ -191,6 +266,7 @@ export default function LocationSearchScreen() {
           onPress={onSearch}
           disabled={loading || !query.trim()}
           activeOpacity={0.85}
+          testID="search-btn"
         >
           {loading ? (
             <ActivityIndicator color="#fff" />
@@ -198,6 +274,29 @@ export default function LocationSearchScreen() {
             <>
               <Ionicons name="search" size={18} color="#fff" />
               <Text style={styles.searchBtnText}>Search</Text>
+            </>
+          )}
+        </TouchableOpacity>
+
+        <View style={styles.dividerRow}>
+          <View style={styles.dividerLine} />
+          <Text style={styles.dividerText}>or</Text>
+          <View style={styles.dividerLine} />
+        </View>
+
+        <TouchableOpacity
+          style={[styles.gpsBtn, gpsLoading && styles.gpsBtnDisabled]}
+          onPress={useCurrentLocation}
+          disabled={gpsLoading}
+          activeOpacity={0.85}
+          testID="use-current-location-btn"
+        >
+          {gpsLoading ? (
+            <ActivityIndicator color={Colors.primary} />
+          ) : (
+            <>
+              <Ionicons name="navigate" size={18} color={Colors.primary} />
+              <Text style={styles.gpsBtnText}>Use current location</Text>
             </>
           )}
         </TouchableOpacity>
@@ -305,6 +404,38 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontFamily: "Inter_600SemiBold",
     color: "#fff",
+  },
+  dividerRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    marginTop: 18,
+  },
+  dividerLine: { flex: 1, height: 1, backgroundColor: Colors.light.border },
+  dividerText: {
+    fontSize: 12,
+    fontFamily: "Inter_500Medium",
+    color: Colors.light.textMuted,
+    textTransform: "uppercase",
+    letterSpacing: 0.6,
+  },
+  gpsBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    backgroundColor: Colors.primary + "15",
+    borderRadius: 14,
+    height: 52,
+    marginTop: 14,
+    borderWidth: 1.5,
+    borderColor: Colors.primary + "40",
+  },
+  gpsBtnDisabled: { opacity: 0.6 },
+  gpsBtnText: {
+    fontSize: 16,
+    fontFamily: "Inter_600SemiBold",
+    color: Colors.primary,
   },
   recentSection: { marginTop: 32 },
   recentHeader: {

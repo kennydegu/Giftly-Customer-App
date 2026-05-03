@@ -40,6 +40,12 @@
         {
           "cameraPermission": "Allow Giftly to use the camera to scan gift QR codes."
         }
+      ],
+      [
+        "expo-location",
+        {
+          "locationAlwaysAndWhenInUsePermission": "Allow Giftly to use your location to find restaurants near you."
+        }
       ]
     ],
     "experiments": {
