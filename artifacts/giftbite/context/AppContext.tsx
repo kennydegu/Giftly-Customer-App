@@ -146,11 +146,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const restore = async () => {
       try {
-        const [savedToken, savedUser, savedFilters, savedLocation] = await Promise.all([
+        const [savedToken, savedUser, savedFilters] = await Promise.all([
           AsyncStorage.getItem("giftly_token"),
           AsyncStorage.getItem("giftly_user"),
           AsyncStorage.getItem(BROWSE_FILTERS_KEY),
-          AsyncStorage.getItem(LAST_LOCATION_KEY),
+          AsyncStorage.removeItem(LAST_LOCATION_KEY).catch(() => {}),
         ]);
         if (savedToken && savedUser) {
           setToken(savedToken);
@@ -160,14 +160,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
           try {
             const parsed = JSON.parse(savedFilters);
             setBrowseFiltersState({ ...DEFAULT_BROWSE_FILTERS, ...parsed });
-          } catch {}
-        }
-        if (savedLocation) {
-          try {
-            const parsed = JSON.parse(savedLocation);
-            if (parsed && typeof parsed.lat === "number" && typeof parsed.lng === "number") {
-              setLastLocationState(parsed);
-            }
           } catch {}
         }
       } catch {} finally {
@@ -207,8 +199,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const setLastLocation = (loc: LastLocation | null) => {
     setLastLocationState(loc);
-    if (loc) AsyncStorage.setItem(LAST_LOCATION_KEY, JSON.stringify(loc)).catch(() => {});
-    else AsyncStorage.removeItem(LAST_LOCATION_KEY).catch(() => {});
   };
 
   const setBrowseFilters = (updater: BrowseFilters | ((prev: BrowseFilters) => BrowseFilters)) => {
