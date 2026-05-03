@@ -59,8 +59,9 @@ export default function FavoriteItemsScreen() {
             <Text style={styles.emptyText}>
               Tap the heart on any dish or drink while browsing a restaurant to add it here.
             </Text>
-            <TouchableOpacity style={styles.browseBtn} onPress={() => router.push("/(tabs)/search")}>
-              <Text style={styles.browseBtnText}>Browse Restaurants</Text>
+            <TouchableOpacity style={styles.browseBtn} onPress={() => router.push("/location-search")}>
+              <Ionicons name="location" size={16} color="#fff" />
+              <Text style={styles.browseBtnText}>Browse by Location</Text>
             </TouchableOpacity>
           </View>
         ) : (
@@ -122,6 +123,7 @@ const styles = StyleSheet.create({
   browseBtn: {
     marginTop: 12, backgroundColor: Colors.primary,
     borderRadius: 14, paddingVertical: 12, paddingHorizontal: 22,
+    flexDirection: "row", alignItems: "center", gap: 8,
   },
   browseBtnText: { color: "#fff", fontFamily: "Inter_600SemiBold", fontSize: 15 },
   row: {
