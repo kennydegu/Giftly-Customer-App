@@ -132,6 +132,78 @@ function WalletCard({ gift, onShowQr }: { gift: Gift; onShowQr: (g: Gift) => voi
   );
 }
 
+function statusMeta(status: string): { label: string; color: string; bg: string; icon: keyof typeof Ionicons.glyphMap } {
+  switch (status) {
+    case "redeemed":
+      return { label: "Redeemed", color: "#0E8A4F", bg: "#0E8A4F15", icon: "checkmark-circle" };
+    case "expired":
+      return { label: "Expired", color: "#8A6E0E", bg: "#8A6E0E15", icon: "time" };
+    case "refunded":
+      return { label: "Refunded", color: "#7A7A7A", bg: "#7A7A7A15", icon: "return-down-back" };
+    default:
+      return { label: status, color: Colors.light.textMuted, bg: Colors.light.surface, icon: "ellipse" };
+  }
+}
+
+function HistoryCard({ gift }: { gift: Gift }) {
+  const meta = statusMeta(gift.status);
+  const dateLabel =
+    gift.status === "expired" && gift.expirationDate
+      ? `Expired ${formatDate(gift.expirationDate)}`
+      : gift.status === "redeemed"
+      ? `Redeemed ${formatDate(gift.createdAt)}`
+      : formatDate(gift.createdAt);
+
+  return (
+    <View style={[styles.card, styles.historyCard]}>
+      <View style={[styles.cardBody, { gap: 10 }]}>
+        <View style={styles.cardHeader}>
+          <View style={[styles.iconBg, { backgroundColor: Colors.light.surface }]}>
+            <Ionicons name="gift-outline" size={20} color={Colors.light.textMuted} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.restaurantName, styles.mutedText]} numberOfLines={1}>
+              {gift.restaurantName}
+            </Text>
+            {gift.occasion && (
+              <Text style={styles.occasion} numberOfLines={1}>{gift.occasion}</Text>
+            )}
+          </View>
+          <View style={[styles.statusPill, { backgroundColor: meta.bg }]}>
+            <Ionicons name={meta.icon} size={12} color={meta.color} />
+            <Text style={[styles.statusPillText, { color: meta.color }]}>{meta.label}</Text>
+          </View>
+        </View>
+
+        <View style={styles.row}>
+          <Ionicons name="restaurant-outline" size={14} color={Colors.light.textMuted} />
+          <Text style={[styles.itemsText, styles.mutedText]} numberOfLines={2}>
+            {formatItems(gift.items)}
+          </Text>
+        </View>
+
+        <View style={styles.metaRow}>
+          <View style={styles.metaItem}>
+            <Ionicons name="person-outline" size={13} color={Colors.light.textMuted} />
+            <Text style={styles.metaText} numberOfLines={1}>
+              From {gift.senderName || "a friend"}
+            </Text>
+          </View>
+          <View style={styles.metaItem}>
+            <Ionicons name="calendar-outline" size={13} color={Colors.light.textMuted} />
+            <Text style={styles.metaText}>{dateLabel}</Text>
+          </View>
+          <View style={styles.metaItem}>
+            <Text style={[styles.metaText, { fontFamily: "Inter_700Bold" }]}>
+              ${Number(gift.totalAmount).toFixed(2)}
+            </Text>
+          </View>
+        </View>
+      </View>
+    </View>
+  );
+}
+
 function QrModal({ gift, onClose }: { gift: Gift | null; onClose: () => void }) {
   const insets = useSafeAreaInsets();
   const { apiGet } = useApp();
@@ -220,6 +292,7 @@ export default function WalletScreen() {
   const tabBarHeight = useBottomTabBarHeight();
   const { apiGet, user } = useApp();
   const [activeGift, setActiveGift] = useState<Gift | null>(null);
+  const [tab, setTab] = useState<"active" | "history">("active");
 
   const { data, isLoading, refetch, isRefetching } = useQuery({
     queryKey: ["wallet-gifts", user?.id],
@@ -227,9 +300,22 @@ export default function WalletScreen() {
     enabled: !!user,
   });
 
-  // Filter to "unused" = paid (ready to redeem). Drop redeemed/expired/refunded/pending.
+  // Active = paid (ready to redeem). History = redeemed or expired.
   const allGifts: Gift[] = data?.gifts || [];
   const unused = allGifts.filter((g) => g.status === "paid");
+  const history = allGifts
+    .filter((g) => g.status === "redeemed" || g.status === "expired")
+    .sort(
+      (a, b) =>
+        new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
+
+  const switchTab = (next: "active" | "history") => {
+    if (next !== tab) {
+      Haptics.selectionAsync();
+      setTab(next);
+    }
+  };
 
   const topPad = insets.top + (Platform.OS === "web" ? 67 : 0);
 
@@ -263,10 +349,79 @@ export default function WalletScreen() {
       <View style={[styles.header, { paddingTop: topPad + 16 }]}>
         <Text style={styles.headerTitle}>Wallet</Text>
         <Text style={styles.headerSubtitle}>
-          {unused.length > 0
-            ? `${unused.length} unused gift${unused.length !== 1 ? "s" : ""} ready to redeem`
-            : "Your unused gift cards"}
+          {tab === "active"
+            ? unused.length > 0
+              ? `${unused.length} unused gift${unused.length !== 1 ? "s" : ""} ready to redeem`
+              : "Your unused gift cards"
+            : history.length > 0
+            ? `${history.length} past gift${history.length !== 1 ? "s" : ""}`
+            : "Past gifts you've redeemed"}
         </Text>
+
+        <View style={styles.tabBar}>
+          <TouchableOpacity
+            style={[styles.tabBtn, tab === "active" && styles.tabBtnActive]}
+            onPress={() => switchTab("active")}
+            activeOpacity={0.8}
+          >
+            <Text
+              style={[
+                styles.tabBtnText,
+                tab === "active" && styles.tabBtnTextActive,
+              ]}
+            >
+              Active
+            </Text>
+            {unused.length > 0 && (
+              <View
+                style={[
+                  styles.tabBadge,
+                  tab === "active" && styles.tabBadgeActive,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.tabBadgeText,
+                    tab === "active" && styles.tabBadgeTextActive,
+                  ]}
+                >
+                  {unused.length}
+                </Text>
+              </View>
+            )}
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.tabBtn, tab === "history" && styles.tabBtnActive]}
+            onPress={() => switchTab("history")}
+            activeOpacity={0.8}
+          >
+            <Text
+              style={[
+                styles.tabBtnText,
+                tab === "history" && styles.tabBtnTextActive,
+              ]}
+            >
+              History
+            </Text>
+            {history.length > 0 && (
+              <View
+                style={[
+                  styles.tabBadge,
+                  tab === "history" && styles.tabBadgeActive,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.tabBadgeText,
+                    tab === "history" && styles.tabBadgeTextActive,
+                  ]}
+                >
+                  {history.length}
+                </Text>
+              </View>
+            )}
+          </TouchableOpacity>
+        </View>
       </View>
 
       <ScrollView
@@ -288,25 +443,37 @@ export default function WalletScreen() {
       >
         {isLoading ? (
           <ActivityIndicator color={Colors.primary} style={{ marginTop: 60 }} />
-        ) : unused.length === 0 ? (
+        ) : tab === "active" ? (
+          unused.length === 0 ? (
+            <View style={styles.emptyState}>
+              <Ionicons name="wallet-outline" size={56} color={Colors.light.textMuted} />
+              <Text style={styles.emptyTitle}>Your wallet is empty</Text>
+              <Text style={styles.emptySubtitle}>
+                Gifts you receive will show up here, ready to redeem in-store
+              </Text>
+              <TouchableOpacity
+                style={styles.primaryBtn}
+                onPress={() => router.push("/(tabs)/search")}
+              >
+                <Ionicons name="restaurant-outline" size={16} color="#fff" />
+                <Text style={styles.primaryBtnText}>Browse Restaurants</Text>
+              </TouchableOpacity>
+            </View>
+          ) : (
+            unused.map((g) => (
+              <WalletCard key={g.id} gift={g} onShowQr={setActiveGift} />
+            ))
+          )
+        ) : history.length === 0 ? (
           <View style={styles.emptyState}>
-            <Ionicons name="wallet-outline" size={56} color={Colors.light.textMuted} />
-            <Text style={styles.emptyTitle}>Your wallet is empty</Text>
+            <Ionicons name="time-outline" size={56} color={Colors.light.textMuted} />
+            <Text style={styles.emptyTitle}>No past gifts yet</Text>
             <Text style={styles.emptySubtitle}>
-              Gifts you receive will show up here, ready to redeem in-store
+              Gifts you've redeemed or that expired will appear here
             </Text>
-            <TouchableOpacity
-              style={styles.primaryBtn}
-              onPress={() => router.push("/(tabs)/search")}
-            >
-              <Ionicons name="restaurant-outline" size={16} color="#fff" />
-              <Text style={styles.primaryBtnText}>Browse Restaurants</Text>
-            </TouchableOpacity>
           </View>
         ) : (
-          unused.map((g) => (
-            <WalletCard key={g.id} gift={g} onShowQr={setActiveGift} />
-          ))
+          history.map((g) => <HistoryCard key={g.id} gift={g} />)
         )}
       </ScrollView>
 
@@ -442,6 +609,84 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontFamily: "Inter_700Bold",
     color: Colors.primary,
+  },
+
+  // Tabs
+  tabBar: {
+    flexDirection: "row",
+    gap: 8,
+    marginTop: 14,
+    backgroundColor: Colors.light.surface,
+    borderRadius: 12,
+    padding: 4,
+  },
+  tabBtn: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    paddingVertical: 9,
+    borderRadius: 9,
+  },
+  tabBtnActive: {
+    backgroundColor: "#fff",
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.08,
+    shadowRadius: 3,
+    elevation: 2,
+  },
+  tabBtnText: {
+    fontSize: 13,
+    fontFamily: "Inter_600SemiBold",
+    color: Colors.light.textMuted,
+  },
+  tabBtnTextActive: {
+    color: Colors.light.text,
+  },
+  tabBadge: {
+    minWidth: 20,
+    paddingHorizontal: 6,
+    height: 18,
+    borderRadius: 9,
+    backgroundColor: Colors.light.border,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  tabBadgeActive: {
+    backgroundColor: Colors.primary,
+  },
+  tabBadgeText: {
+    fontSize: 10,
+    fontFamily: "Inter_700Bold",
+    color: Colors.light.textMuted,
+  },
+  tabBadgeTextActive: {
+    color: "#fff",
+  },
+
+  // History card
+  historyCard: {
+    opacity: 0.78,
+    backgroundColor: Colors.light.surface,
+  },
+  mutedText: {
+    color: Colors.light.textMuted,
+  },
+  statusPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 10,
+  },
+  statusPillText: {
+    fontSize: 11,
+    fontFamily: "Inter_700Bold",
+    textTransform: "uppercase",
+    letterSpacing: 0.4,
   },
 
   // Empty
