@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   View,
   Text,
@@ -35,6 +35,17 @@ interface RecentLocation {
   zip?: string;
 }
 
+interface LocationSuggestion {
+  label: string;
+  query: string;
+  lat: number;
+  lng: number;
+  city?: string;
+  state?: string;
+  zip?: string;
+  kind: "city" | "zip";
+}
+
 export default function LocationSearchScreen() {
   const insets = useSafeAreaInsets();
   const { apiGet, setLastLocation } = useApp();
@@ -44,6 +55,22 @@ export default function LocationSearchScreen() {
   const [loading, setLoading] = useState(false);
   const [recent, setRecent] = useState<RecentLocation[]>([]);
   const [gpsLoading, setGpsLoading] = useState(false);
+  const [suggestions, setSuggestions] = useState<LocationSuggestion[]>([]);
+  const [suggestLoading, setSuggestLoading] = useState(false);
+  const [showSuggestions, setShowSuggestions] = useState(false);
+  const suggestCacheRef = useRef<Map<string, LocationSuggestion[]>>(new Map());
+  const suggestReqIdRef = useRef(0);
+  const SUGGEST_CACHE_MAX = 50;
+
+  const cacheSuggestions = (key: string, value: LocationSuggestion[]) => {
+    const c = suggestCacheRef.current;
+    if (c.has(key)) c.delete(key);
+    c.set(key, value);
+    if (c.size > SUGGEST_CACHE_MAX) {
+      const firstKey = c.keys().next().value;
+      if (firstKey !== undefined) c.delete(firstKey);
+    }
+  };
 
   useEffect(() => {
     AsyncStorage.getItem(RECENT_KEY)
@@ -57,6 +84,46 @@ export default function LocationSearchScreen() {
       .catch(() => {});
   }, []);
 
+  useEffect(() => {
+    const trimmed = query.trim();
+    if (trimmed.length < 2) {
+      suggestReqIdRef.current++;
+      setSuggestions([]);
+      setSuggestLoading(false);
+      setShowSuggestions(false);
+      return;
+    }
+    const cacheKey = trimmed.toLowerCase();
+    const cached = suggestCacheRef.current.get(cacheKey);
+    if (cached) {
+      suggestReqIdRef.current++;
+      setSuggestions(cached);
+      setSuggestLoading(false);
+      setShowSuggestions(true);
+      return;
+    }
+    setShowSuggestions(true);
+    const reqId = ++suggestReqIdRef.current;
+    setSuggestLoading(true);
+    const handle = setTimeout(async () => {
+      try {
+        const result = await apiGet(`/geocode/suggest?q=${encodeURIComponent(trimmed)}`);
+        const list: LocationSuggestion[] = Array.isArray(result?.suggestions)
+          ? result.suggestions
+          : [];
+        cacheSuggestions(cacheKey, list);
+        if (reqId !== suggestReqIdRef.current) return;
+        setSuggestions(list);
+      } catch {
+        if (reqId !== suggestReqIdRef.current) return;
+        setSuggestions([]);
+      } finally {
+        if (reqId === suggestReqIdRef.current) setSuggestLoading(false);
+      }
+    }, 300);
+    return () => clearTimeout(handle);
+  }, [query, apiGet]);
+
   const persistRecent = async (loc: RecentLocation) => {
     const next = [loc, ...recent.filter((r) => r.query.toLowerCase() !== loc.query.toLowerCase())].slice(
       0,
@@ -66,6 +133,26 @@ export default function LocationSearchScreen() {
     try {
       await AsyncStorage.setItem(RECENT_KEY, JSON.stringify(next));
     } catch {}
+  };
+
+  const onSelectSuggestion = async (s: LocationSuggestion) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    setQuery(s.query);
+    setError(null);
+    setShowSuggestions(false);
+    suggestReqIdRef.current++;
+    setSuggestLoading(false);
+    const loc: RecentLocation = {
+      query: s.query,
+      label: s.label,
+      lat: s.lat,
+      lng: s.lng,
+      city: s.city,
+      state: s.state,
+      zip: s.zip,
+    };
+    await persistRecent(loc);
+    goToNearby(loc);
   };
 
   const goToNearby = (loc: RecentLocation) => {
@@ -254,6 +341,46 @@ export default function LocationSearchScreen() {
           )}
         </View>
 
+        {showSuggestions && query.trim().length >= 2 && (
+          <View style={styles.suggestBox} testID="suggestion-list">
+            {suggestLoading && suggestions.length === 0 ? (
+              <View style={styles.suggestStatusRow}>
+                <ActivityIndicator size="small" color={Colors.light.textMuted} />
+                <Text style={styles.suggestStatusText}>Looking up…</Text>
+              </View>
+            ) : suggestions.length === 0 ? (
+              !suggestLoading && (
+                <View style={styles.suggestStatusRow}>
+                  <Ionicons name="search-outline" size={16} color={Colors.light.textMuted} />
+                  <Text style={styles.suggestStatusText}>No matches yet — keep typing</Text>
+                </View>
+              )
+            ) : (
+              suggestions.map((s, idx) => (
+                <TouchableOpacity
+                  key={`${s.kind}-${s.label}-${idx}`}
+                  style={[
+                    styles.suggestRow,
+                    idx === suggestions.length - 1 && styles.suggestRowLast,
+                  ]}
+                  onPress={() => onSelectSuggestion(s)}
+                  activeOpacity={0.6}
+                  testID={`suggestion-${idx}`}
+                >
+                  <Ionicons
+                    name={s.kind === "zip" ? "mail-outline" : "location-outline"}
+                    size={18}
+                    color={Colors.light.textSecondary}
+                  />
+                  <Text style={styles.suggestText} numberOfLines={1}>
+                    {s.label}
+                  </Text>
+                </TouchableOpacity>
+              ))
+            )}
+          </View>
+        )}
+
         {error && (
           <View style={styles.errorRow}>
             <Ionicons name="alert-circle" size={16} color="#D32F2F" />
@@ -387,6 +514,42 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 6,
     marginTop: 10,
+  },
+  suggestBox: {
+    marginTop: 10,
+    backgroundColor: Colors.light.card,
+    borderWidth: 1,
+    borderColor: Colors.light.border,
+    borderRadius: 12,
+    overflow: "hidden",
+  },
+  suggestRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.light.border,
+  },
+  suggestRowLast: { borderBottomWidth: 0 },
+  suggestText: {
+    flex: 1,
+    fontSize: 15,
+    fontFamily: "Inter_500Medium",
+    color: Colors.light.text,
+  },
+  suggestStatusRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+  },
+  suggestStatusText: {
+    fontSize: 13,
+    fontFamily: "Inter_400Regular",
+    color: Colors.light.textMuted,
   },
   errorText: { fontSize: 13, fontFamily: "Inter_500Medium", color: "#D32F2F", flex: 1 },
   searchBtn: {

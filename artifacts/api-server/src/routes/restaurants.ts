@@ -2,7 +2,7 @@ import { Router } from "express";
 import { db } from "@workspace/db";
 import { restaurantsTable, menuItemsTable, tabChecksTable } from "@workspace/db/schema";
 import { eq, ilike, or, and, sql, isNotNull } from "drizzle-orm";
-import { geocodeQuery } from "../lib/geocoder";
+import { geocodeQuery, suggestLocations } from "../lib/geocoder";
 
 const router = Router();
 
@@ -62,6 +62,23 @@ router.get("/geocode", async (req, res) => {
   } catch (err) {
     req.log.error({ err }, "Geocode error");
     res.status(500).json({ error: "Geocoding failed" });
+  }
+});
+
+router.get("/geocode/suggest", async (req, res) => {
+  try {
+    const q = String((req.query as any).q || "").trim();
+    if (!q || q.length < 2) {
+      res.json({ suggestions: [] });
+      return;
+    }
+    const limitRaw = Number((req.query as any).limit);
+    const limit = isFinite(limitRaw) && limitRaw > 0 ? Math.min(10, Math.floor(limitRaw)) : 5;
+    const suggestions = await suggestLocations(q, limit);
+    res.json({ suggestions });
+  } catch (err) {
+    req.log.error({ err }, "Geocode suggest error");
+    res.status(500).json({ error: "Suggestion lookup failed" });
   }
 });
 

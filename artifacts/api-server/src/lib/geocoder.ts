@@ -170,4 +170,164 @@ export async function geocodeAddress(parts: {
   return result;
 }
 
+// ---------- Suggestions (autocomplete) ----------
+
+export interface LocationSuggestion {
+  label: string;
+  query: string;
+  lat: number;
+  lng: number;
+  city?: string;
+  state?: string;
+  zip?: string;
+  kind: "city" | "zip";
+}
+
+const SUGGEST_CACHE_MAX = 200;
+const suggestCache = new Map<string, LocationSuggestion[]>();
+
+function suggestCacheGet(key: string): LocationSuggestion[] | undefined {
+  if (!suggestCache.has(key)) return undefined;
+  const v = suggestCache.get(key)!;
+  suggestCache.delete(key);
+  suggestCache.set(key, v);
+  return v;
+}
+
+function suggestCacheSet(key: string, value: LocationSuggestion[]) {
+  if (suggestCache.has(key)) suggestCache.delete(key);
+  suggestCache.set(key, value);
+  if (suggestCache.size > SUGGEST_CACHE_MAX) {
+    const firstKey = suggestCache.keys().next().value;
+    if (firstKey !== undefined) suggestCache.delete(firstKey);
+  }
+}
+
+const STATE_ABBREVS: Record<string, string> = {
+  Alabama: "AL", Alaska: "AK", Arizona: "AZ", Arkansas: "AR", California: "CA",
+  Colorado: "CO", Connecticut: "CT", Delaware: "DE", Florida: "FL", Georgia: "GA",
+  Hawaii: "HI", Idaho: "ID", Illinois: "IL", Indiana: "IN", Iowa: "IA", Kansas: "KS",
+  Kentucky: "KY", Louisiana: "LA", Maine: "ME", Maryland: "MD", Massachusetts: "MA",
+  Michigan: "MI", Minnesota: "MN", Mississippi: "MS", Missouri: "MO", Montana: "MT",
+  Nebraska: "NE", Nevada: "NV", "New Hampshire": "NH", "New Jersey": "NJ",
+  "New Mexico": "NM", "New York": "NY", "North Carolina": "NC", "North Dakota": "ND",
+  Ohio: "OH", Oklahoma: "OK", Oregon: "OR", Pennsylvania: "PA", "Rhode Island": "RI",
+  "South Carolina": "SC", "South Dakota": "SD", Tennessee: "TN", Texas: "TX",
+  Utah: "UT", Vermont: "VT", Virginia: "VA", Washington: "WA", "West Virginia": "WV",
+  Wisconsin: "WI", Wyoming: "WY", "District of Columbia": "DC",
+};
+
+async function nominatimSuggestCities(query: string, limit: number): Promise<LocationSuggestion[]> {
+  const url =
+    "https://nominatim.openstreetmap.org/search" +
+    `?q=${encodeURIComponent(query)}&countrycodes=us&format=json&limit=${limit}&addressdetails=1`;
+  const data = await fetchJson(url);
+  if (!Array.isArray(data)) return [];
+  const out: LocationSuggestion[] = [];
+  const seen = new Set<string>();
+  for (const hit of data) {
+    const lat = Number(hit.lat);
+    const lng = Number(hit.lon);
+    if (!isFinite(lat) || !isFinite(lng)) continue;
+    const addr = hit.address || {};
+    const city = addr.city || addr.town || addr.village || addr.hamlet || addr.county;
+    const stateAbbr = addr.state ? STATE_ABBREVS[addr.state] || addr.state : undefined;
+    if (!city || !stateAbbr) continue;
+    const label = `${city}, ${stateAbbr}`;
+    if (seen.has(label)) continue;
+    seen.add(label);
+    out.push({
+      label,
+      query: label,
+      lat,
+      lng,
+      city,
+      state: stateAbbr,
+      zip: addr.postcode || undefined,
+      kind: "city",
+    });
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
+async function nominatimSuggestByPostalcode(postalcode: string, limit: number): Promise<LocationSuggestion[]> {
+  const url =
+    "https://nominatim.openstreetmap.org/search" +
+    `?postalcode=${encodeURIComponent(postalcode)}&countrycodes=us&format=json&limit=${limit}&addressdetails=1`;
+  const data = await fetchJson(url);
+  if (!Array.isArray(data)) return [];
+  const out: LocationSuggestion[] = [];
+  const seen = new Set<string>();
+  for (const hit of data) {
+    const lat = Number(hit.lat);
+    const lng = Number(hit.lon);
+    if (!isFinite(lat) || !isFinite(lng)) continue;
+    const addr = hit.address || {};
+    const zip = addr.postcode || postalcode;
+    const city = addr.city || addr.town || addr.village || addr.hamlet || addr.county;
+    const stateAbbr = addr.state ? STATE_ABBREVS[addr.state] || addr.state : undefined;
+    const label =
+      city && stateAbbr ? `${zip} — ${city}, ${stateAbbr}` : `${zip}`;
+    if (seen.has(label)) continue;
+    seen.add(label);
+    out.push({
+      label,
+      query: zip,
+      lat,
+      lng,
+      city,
+      state: stateAbbr,
+      zip,
+      kind: "zip",
+    });
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
+/** Suggest US cities or ZIPs matching the given partial query. Returns up to `limit` items. */
+export async function suggestLocations(raw: string, limit = 5): Promise<LocationSuggestion[]> {
+  if (!raw) return [];
+  const q = raw.trim();
+  if (q.length < 2) return [];
+  const key = `${normalize(q)}::${limit}`;
+  const cached = suggestCacheGet(key);
+  if (cached !== undefined) return cached;
+
+  let result: LocationSuggestion[] = [];
+  if (/^\d{2,5}$/.test(q)) {
+    // Partial or full ZIP
+    if (q.length === 5) {
+      const zipMatch = await zippopotamZip(q);
+      if (zipMatch) {
+        result.push({
+          label: `${q} — ${zipMatch.city}, ${zipMatch.state}`,
+          query: q,
+          lat: zipMatch.lat,
+          lng: zipMatch.lng,
+          city: zipMatch.city,
+          state: zipMatch.state,
+          zip: q,
+          kind: "zip",
+        });
+      }
+    }
+    if (result.length < limit) {
+      const more = await nominatimSuggestByPostalcode(q, limit - result.length);
+      const seen = new Set(result.map((r) => r.label));
+      for (const s of more) {
+        if (seen.has(s.label)) continue;
+        result.push(s);
+        if (result.length >= limit) break;
+      }
+    }
+  } else {
+    result = await nominatimSuggestCities(q, limit);
+  }
+
+  suggestCacheSet(key, result);
+  return result;
+}
+
 export type { GeocodeResult };
