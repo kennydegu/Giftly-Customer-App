@@ -144,3 +144,22 @@ Generated React Query hooks and fetch client from the OpenAPI spec (e.g. `useHea
 ### `scripts` (`@workspace/scripts`)
 
 Utility scripts package. Each script is a `.ts` file in `src/` with a corresponding npm script in `package.json`. Run scripts via `pnpm --filter @workspace/scripts run <script>`. Scripts can import any workspace package (e.g., `@workspace/db`) by adding it as a dependency in `scripts/package.json`.
+
+Notable scripts:
+- `trigger-birthday-delivery` — POSTs to the API server's `/api/workers/birthday-delivery` endpoint. Used by the Replit Scheduled Deployment that runs the daily birthday-gift delivery (see deployment notes below). Requires `WORKER_SECRET` and `WORKER_TARGET_URL` env vars.
+
+## Deployment notes — Birthday delivery scheduled job
+
+The birthday-scheduled gift delivery (gifts created with a future `scheduledFor`, charged immediately, held in `status='scheduled'`) is fired by an **external Replit Scheduled Deployment**, not by an in-process timer. The in-process `setInterval` scheduler in `artifacts/api-server/src/lib/birthday-delivery.ts` is gated to `NODE_ENV !== "production"` so it only runs locally; production relies entirely on the external trigger to avoid double-fires under horizontal scaling and missed runs across restarts.
+
+To (re)configure the scheduled job:
+
+1. Create a **Scheduled Deployment** in the Publishing UI for this project.
+2. Set the run command to `pnpm --filter @workspace/scripts run trigger-birthday-delivery`.
+3. Set the cron schedule to once per day in the deployment region's morning (e.g. `0 9 * * *` for 9am region-local).
+4. In the scheduled deployment's environment, set:
+   - `WORKER_SECRET` — must match the API server deployment's `WORKER_SECRET`.
+   - `WORKER_TARGET_URL` — full URL of the API endpoint, e.g. `https://<your-api-deployment>.replit.app/api/workers/birthday-delivery`.
+5. The script exits non-zero on network failure or non-2xx response, so failures surface in the scheduled deployment's run history.
+
+The endpoint itself (`POST /api/workers/birthday-delivery`, defined in `artifacts/api-server/src/routes/workers.ts`) remains available for manual ops triggers as well — same `x-worker-secret` header.
