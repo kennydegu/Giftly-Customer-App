@@ -85,6 +85,26 @@ export interface FavoritesState {
   menuItems: FavoriteMenuItem[];
 }
 
+export type CardBrand = "visa" | "mastercard" | "amex" | "discover" | "unknown";
+
+export interface SavedCard {
+  id: string;
+  brand: CardBrand;
+  last4: string;
+  expiry: string; // MM/YY
+  name: string;
+  isDefault: boolean;
+}
+
+export function detectCardBrand(numberDigits: string): CardBrand {
+  const n = numberDigits.replace(/\D/g, "");
+  if (/^4/.test(n)) return "visa";
+  if (/^(5[1-5]|2(2[2-9]|[3-6]\d|7[01]|720))/.test(n)) return "mastercard";
+  if (/^3[47]/.test(n)) return "amex";
+  if (/^(6011|65|64[4-9]|622)/.test(n)) return "discover";
+  return "unknown";
+}
+
 export interface PublicProfile {
   exists: boolean;
   sharingEnabled?: boolean;
@@ -117,6 +137,11 @@ interface AppContextValue {
   isFavoriteRestaurant: (restaurantId: string) => boolean;
   isFavoriteMenuItem: (menuItemId: string) => boolean;
   fetchPublicProfile: (e164Phone: string) => Promise<PublicProfile>;
+  savedCards: SavedCard[];
+  addSavedCard: (input: { number: string; expiry: string; name: string; isDefault?: boolean }) => Promise<SavedCard>;
+  deleteSavedCard: (id: string) => Promise<void>;
+  setDefaultCard: (id: string) => Promise<void>;
+  defaultCard: SavedCard | null;
   login: (phone: string, otp: string, name?: string) => Promise<void>;
   logout: () => Promise<void>;
   sendOtp: (phone: string) => Promise<{ otp?: string }>;
@@ -133,6 +158,9 @@ interface AppContextValue {
 
 const BROWSE_FILTERS_KEY = "giftly_browse_filters";
 const LAST_LOCATION_KEY = "giftly_last_location";
+const SAVED_CARDS_KEY_PREFIX = "giftly_saved_cards_";
+const LEGACY_SAVED_CARDS_KEY = "giftly_saved_cards";
+const savedCardsKeyForUser = (userId: string) => `${SAVED_CARDS_KEY_PREFIX}${userId}`;
 
 const AppContext = createContext<AppContextValue | null>(null);
 
@@ -148,6 +176,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [filtersHydrated, setFiltersHydrated] = useState(false);
   const [lastLocation, setLastLocationState] = useState<LastLocation | null>(null);
   const [favorites, setFavorites] = useState<FavoritesState>(EMPTY_FAVORITES);
+  const [savedCards, setSavedCards] = useState<SavedCard[]>([]);
+  const [cardsHydrated, setCardsHydrated] = useState(false);
   const tokenRef = useRef<string | null>(null);
   tokenRef.current = token;
 
@@ -159,6 +189,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
           AsyncStorage.getItem("giftly_user"),
           AsyncStorage.getItem(BROWSE_FILTERS_KEY),
           AsyncStorage.removeItem(LAST_LOCATION_KEY).catch(() => {}),
+          // Drop legacy globally-keyed cards from any prior install
+          AsyncStorage.removeItem(LEGACY_SAVED_CARDS_KEY).catch(() => {}),
         ]);
         if (savedToken && savedUser) {
           setToken(savedToken);
@@ -177,6 +209,41 @@ export function AppProvider({ children }: { children: ReactNode }) {
     };
     restore();
   }, []);
+
+  // Load saved cards scoped to the current user; reset on logout.
+  useEffect(() => {
+    let cancelled = false;
+    if (!user?.id) {
+      setSavedCards([]);
+      setCardsHydrated(false);
+      return;
+    }
+    const userId = user.id;
+    (async () => {
+      try {
+        const raw = await AsyncStorage.getItem(savedCardsKeyForUser(userId));
+        if (cancelled) return;
+        if (raw) {
+          try {
+            const parsed = JSON.parse(raw);
+            setSavedCards(Array.isArray(parsed) ? parsed : []);
+          } catch {
+            setSavedCards([]);
+          }
+        } else {
+          setSavedCards([]);
+        }
+      } finally {
+        if (!cancelled) setCardsHydrated(true);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [user?.id]);
+
+  useEffect(() => {
+    if (!cardsHydrated || !user?.id) return;
+    AsyncStorage.setItem(savedCardsKeyForUser(user.id), JSON.stringify(savedCards)).catch(() => {});
+  }, [savedCards, cardsHydrated, user?.id]);
 
   useEffect(() => {
     if (!filtersHydrated) return;
@@ -390,6 +457,46 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const isFavoriteRestaurant = useCallback((id: string) => favorites.restaurantIds.includes(id), [favorites.restaurantIds]);
   const isFavoriteMenuItem = useCallback((id: string) => favorites.menuItemIds.includes(id), [favorites.menuItemIds]);
 
+  const addSavedCard = useCallback(async (input: { number: string; expiry: string; name: string; isDefault?: boolean }) => {
+    const digits = input.number.replace(/\D/g, "");
+    const last4 = digits.slice(-4);
+    const brand = detectCardBrand(digits);
+    const id = `card_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const card: SavedCard = {
+      id,
+      brand,
+      last4,
+      expiry: input.expiry,
+      name: input.name.trim(),
+      isDefault: false,
+    };
+    setSavedCards((prev) => {
+      const shouldDefault = input.isDefault || prev.length === 0;
+      const next = shouldDefault
+        ? [...prev.map((c) => ({ ...c, isDefault: false })), { ...card, isDefault: true }]
+        : [...prev, card];
+      return next;
+    });
+    return { ...card, isDefault: input.isDefault || savedCards.length === 0 };
+  }, [savedCards.length]);
+
+  const deleteSavedCard = useCallback(async (id: string) => {
+    setSavedCards((prev) => {
+      const removed = prev.find((c) => c.id === id);
+      const next = prev.filter((c) => c.id !== id);
+      if (removed?.isDefault && next.length > 0 && !next.some((c) => c.isDefault)) {
+        next[0] = { ...next[0], isDefault: true };
+      }
+      return next;
+    });
+  }, []);
+
+  const setDefaultCard = useCallback(async (id: string) => {
+    setSavedCards((prev) => prev.map((c) => ({ ...c, isDefault: c.id === id })));
+  }, []);
+
+  const defaultCard = useMemo(() => savedCards.find((c) => c.isDefault) || null, [savedCards]);
+
   const fetchPublicProfile = useCallback(async (e164Phone: string): Promise<PublicProfile> => {
     try {
       return await apiGet(`/users/by-phone/${encodeURIComponent(e164Phone)}/public-profile`);
@@ -404,12 +511,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setBrowseFilters, resetBrowseFilters, lastLocation, setLastLocation,
       favorites, refreshFavorites, toggleFavoriteRestaurant, toggleFavoriteMenuItem,
       isFavoriteRestaurant, isFavoriteMenuItem, fetchPublicProfile,
+      savedCards, addSavedCard, deleteSavedCard, setDefaultCard, defaultCard,
       login, logout, sendOtp, addToCart, removeFromCart, updateCartQuantity, clearCart,
       updateUser, apiGet, apiPost, apiPatch, apiDelete,
     }),
     [user, token, isLoading, cart, cartRestaurantId, browseFilters, lastLocation, favorites,
      refreshFavorites, toggleFavoriteRestaurant, toggleFavoriteMenuItem,
      isFavoriteRestaurant, isFavoriteMenuItem, fetchPublicProfile,
+     savedCards, addSavedCard, deleteSavedCard, setDefaultCard, defaultCard,
      apiGet, apiPost, apiPatch, apiDelete]
   );
 

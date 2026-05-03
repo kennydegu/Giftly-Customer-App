@@ -36,6 +36,7 @@ function RootLayoutNav() {
       <Stack.Screen name="item/[id]" options={{ presentation: "card" }} />
       <Stack.Screen name="gift-builder" options={{ presentation: "card" }} />
       <Stack.Screen name="checkout" options={{ presentation: "card" }} />
+      <Stack.Screen name="payment-methods" options={{ presentation: "card" }} />
       <Stack.Screen name="gift-confirmation" options={{ presentation: "card" }} />
       <Stack.Screen name="gift-reveal/[id]" options={{ presentation: "card" }} />
       <Stack.Screen name="merchant" options={{ presentation: "card" }} />

@@ -20,14 +20,17 @@ import * as Haptics from "expo-haptics";
 export default function CheckoutScreen() {
   const { giftId } = useLocalSearchParams<{ giftId: string }>();
   const insets = useSafeAreaInsets();
-  const { apiGet, apiPost, clearCart } = useApp();
+  const { apiGet, apiPost, clearCart, defaultCard } = useApp();
   const [gift, setGift] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [paying, setPaying] = useState(false);
-  const [cardNumber, setCardNumber] = useState("");
-  const [expiry, setExpiry] = useState("");
+  const [cardNumber, setCardNumber] = useState(
+    defaultCard ? `•••• •••• •••• ${defaultCard.last4}` : ""
+  );
+  const [expiry, setExpiry] = useState(defaultCard?.expiry || "");
   const [cvv, setCvv] = useState("");
-  const [cardName, setCardName] = useState("");
+  const [cardName, setCardName] = useState(defaultCard?.name || "");
+  const [usingSavedCard, setUsingSavedCard] = useState(!!defaultCard);
   const [ctaHeight, setCtaHeight] = useState(0);
 
   useEffect(() => {
@@ -58,9 +61,12 @@ export default function CheckoutScreen() {
 
     setPaying(true);
     try {
+      const last4 = usingSavedCard && defaultCard
+        ? defaultCard.last4
+        : cardNumber.replace(/\D/g, "").slice(-4);
       await apiPost(`/payments/gift/${giftId}`, {
         paymentMethod: "card",
-        cardLast4: cardNumber.replace(/\s/g, "").slice(-4),
+        cardLast4: last4,
       });
 
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
@@ -128,7 +134,42 @@ export default function CheckoutScreen() {
 
         {/* Payment form */}
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Payment Details</Text>
+          <View style={styles.payHeaderRow}>
+            <Text style={styles.sectionTitle}>Payment Details</Text>
+            {usingSavedCard && defaultCard ? (
+              <TouchableOpacity
+                onPress={() => {
+                  setUsingSavedCard(false);
+                  setCardNumber("");
+                  setExpiry("");
+                  setCardName("");
+                }}
+                hitSlop={10}
+              >
+                <Text style={styles.changeLink}>Use different card</Text>
+              </TouchableOpacity>
+            ) : defaultCard ? (
+              <TouchableOpacity
+                onPress={() => {
+                  setUsingSavedCard(true);
+                  setCardNumber(`•••• •••• •••• ${defaultCard.last4}`);
+                  setExpiry(defaultCard.expiry);
+                  setCardName(defaultCard.name);
+                }}
+                hitSlop={10}
+              >
+                <Text style={styles.changeLink}>Use saved card</Text>
+              </TouchableOpacity>
+            ) : null}
+          </View>
+          {usingSavedCard && defaultCard && (
+            <View style={styles.savedBanner}>
+              <Ionicons name="card" size={16} color={Colors.primary} />
+              <Text style={styles.savedBannerText}>
+                Using saved card ending in {defaultCard.last4}. Enter CVV to confirm.
+              </Text>
+            </View>
+          )}
           <View style={styles.cardForm}>
             <View style={styles.inputGroup}>
               <Text style={styles.inputLabel}>Card Number</Text>
@@ -137,11 +178,21 @@ export default function CheckoutScreen() {
                 <TextInput
                   style={styles.cardInput}
                   value={cardNumber}
-                  onChangeText={(t) => setCardNumber(formatCard(t))}
+                  onChangeText={(t) => {
+                    if (usingSavedCard) {
+                      setUsingSavedCard(false);
+                      setCardNumber(formatCard(t.replace(/[•\s]/g, "")));
+                      setExpiry("");
+                      setCardName("");
+                    } else {
+                      setCardNumber(formatCard(t));
+                    }
+                  }}
                   placeholder="1234 5678 9012 3456"
                   placeholderTextColor={Colors.light.textMuted}
-                  keyboardType="number-pad"
+                  keyboardType={usingSavedCard ? "default" : "number-pad"}
                   maxLength={19}
+                  editable={!usingSavedCard}
                 />
               </View>
             </View>
@@ -267,6 +318,36 @@ const styles = StyleSheet.create({
   },
   totalLabel: { fontSize: 16, fontFamily: "Inter_700Bold", color: Colors.light.text },
   totalValue: { fontSize: 20, fontFamily: "Inter_700Bold", color: Colors.primary },
+  payHeaderRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 14,
+  },
+  changeLink: {
+    fontSize: 13,
+    fontFamily: "Inter_600SemiBold",
+    color: Colors.primary,
+    marginBottom: 14,
+  },
+  savedBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: Colors.light.surface,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginBottom: 12,
+    borderWidth: 1,
+    borderColor: Colors.light.border,
+  },
+  savedBannerText: {
+    flex: 1,
+    fontSize: 13,
+    fontFamily: "Inter_500Medium",
+    color: Colors.light.textSecondary,
+  },
   cardForm: { gap: 14 },
   inputGroup: {},
   inputLabel: {

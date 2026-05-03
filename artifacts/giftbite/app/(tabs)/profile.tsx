@@ -145,7 +145,7 @@ export default function ProfileScreen() {
             icon="card-outline"
             label="Payment Methods"
             subtitle="Manage saved cards"
-            onPress={() => {}}
+            onPress={() => router.push("/payment-methods")}
           />
           <View style={styles.divider} />
           <MenuItem
