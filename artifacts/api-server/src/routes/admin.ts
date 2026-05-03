@@ -7,6 +7,7 @@ import {
   usersTable,
 } from "@workspace/db/schema";
 import { eq, ilike, or, desc, count, sql } from "drizzle-orm";
+import { geocodeAddress } from "../lib/geocoder";
 
 const router = Router();
 
@@ -188,6 +189,16 @@ router.post("/admin/restaurants", requireAdmin, async (req, res) => {
 
     const { posType, posApiEndpoint, posApiKey, posEnabled } = req.body;
     const id = generateId();
+
+    // Auto-geocode address — required so the restaurant shows up in nearby search
+    const geo = await geocodeAddress({ address, city, state, zip });
+    if (!geo) {
+      res.status(400).json({
+        error: "Could not geocode that address. Double-check street/city/state/ZIP and try again.",
+      });
+      return;
+    }
+
     await db.insert(restaurantsTable).values({
       id,
       name,
@@ -202,6 +213,8 @@ router.post("/admin/restaurants", requireAdmin, async (req, res) => {
       priceRange,
       hours,
       photos: photos || [],
+      latitude: geo.lat.toString(),
+      longitude: geo.lng.toString(),
       isFeatured: isFeatured ?? false,
       isActive: isActive ?? true,
       rating: rating?.toString(),
@@ -269,6 +282,51 @@ router.patch("/admin/restaurants/:id", requireAdmin, async (req, res) => {
     if (posApiEndpoint !== undefined) (updates as any).posApiEndpoint = posApiEndpoint;
     if (posApiKey !== undefined) (updates as any).posApiKey = posApiKey;
     if (posEnabled !== undefined) (updates as any).posEnabled = posEnabled;
+
+    // Re-geocode only when an address field is actually different from what's stored
+    const anyAddressInBody =
+      address !== undefined || city !== undefined || state !== undefined || zip !== undefined;
+    if (anyAddressInBody) {
+      const [existing] = await db
+        .select()
+        .from(restaurantsTable)
+        .where(eq(restaurantsTable.id, req.params.id))
+        .limit(1);
+      if (!existing) {
+        res.status(404).json({ error: "Restaurant not found" });
+        return;
+      }
+      const norm = (v: unknown) => (v == null ? "" : String(v).trim());
+      const newAddress = address !== undefined ? norm(address) : norm(existing.address);
+      const newCity = city !== undefined ? norm(city) : norm(existing.city);
+      const newState = state !== undefined ? norm(state) : norm(existing.state);
+      const newZip = zip !== undefined ? norm(zip) : norm(existing.zip);
+      const addressEffectivelyChanged =
+        newAddress !== norm(existing.address) ||
+        newCity !== norm(existing.city) ||
+        newState !== norm(existing.state) ||
+        newZip !== norm(existing.zip) ||
+        existing.latitude == null ||
+        existing.longitude == null;
+
+      if (addressEffectivelyChanged) {
+        const geo = await geocodeAddress({
+          address: newAddress,
+          city: newCity,
+          state: newState,
+          zip: newZip,
+        });
+        if (!geo) {
+          res.status(400).json({
+            error:
+              "Could not geocode that address. Double-check street/city/state/ZIP and try again.",
+          });
+          return;
+        }
+        updates.latitude = geo.lat.toString();
+        updates.longitude = geo.lng.toString();
+      }
+    }
 
     await db
       .update(restaurantsTable)

@@ -38,6 +38,12 @@ export const DEFAULT_BROWSE_FILTERS: BrowseFilters = {
   sortBy: "default",
 };
 
+export interface LastLocation {
+  label: string;
+  lat: number;
+  lng: number;
+}
+
 interface AppContextValue {
   user: User | null;
   token: string | null;
@@ -47,6 +53,8 @@ interface AppContextValue {
   browseFilters: BrowseFilters;
   setBrowseFilters: (updater: BrowseFilters | ((prev: BrowseFilters) => BrowseFilters)) => void;
   resetBrowseFilters: () => void;
+  lastLocation: LastLocation | null;
+  setLastLocation: (loc: LastLocation | null) => void;
   login: (phone: string, otp: string, name?: string) => Promise<void>;
   logout: () => Promise<void>;
   sendOtp: (phone: string) => Promise<{ otp?: string }>;
@@ -61,6 +69,7 @@ interface AppContextValue {
 }
 
 const BROWSE_FILTERS_KEY = "giftly_browse_filters";
+const LAST_LOCATION_KEY = "giftly_last_location";
 
 const AppContext = createContext<AppContextValue | null>(null);
 
@@ -72,14 +81,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [cartRestaurantId, setCartRestaurantId] = useState<string | null>(null);
   const [browseFilters, setBrowseFiltersState] = useState<BrowseFilters>(DEFAULT_BROWSE_FILTERS);
   const [filtersHydrated, setFiltersHydrated] = useState(false);
+  const [lastLocation, setLastLocationState] = useState<LastLocation | null>(null);
 
   useEffect(() => {
     const restore = async () => {
       try {
-        const [savedToken, savedUser, savedFilters] = await Promise.all([
+        const [savedToken, savedUser, savedFilters, savedLocation] = await Promise.all([
           AsyncStorage.getItem("giftly_token"),
           AsyncStorage.getItem("giftly_user"),
           AsyncStorage.getItem(BROWSE_FILTERS_KEY),
+          AsyncStorage.getItem(LAST_LOCATION_KEY),
         ]);
         if (savedToken && savedUser) {
           setToken(savedToken);
@@ -92,6 +103,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
           } catch {
             // ignore malformed
           }
+        }
+        if (savedLocation) {
+          try {
+            const parsed = JSON.parse(savedLocation);
+            if (parsed && typeof parsed.lat === "number" && typeof parsed.lng === "number") {
+              setLastLocationState(parsed);
+            }
+          } catch {}
         }
       } catch (e) {
         // ignore
@@ -107,6 +126,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (!filtersHydrated) return;
     AsyncStorage.setItem(BROWSE_FILTERS_KEY, JSON.stringify(browseFilters)).catch(() => {});
   }, [browseFilters, filtersHydrated]);
+
+  const setLastLocation = (loc: LastLocation | null) => {
+    setLastLocationState(loc);
+    if (loc) {
+      AsyncStorage.setItem(LAST_LOCATION_KEY, JSON.stringify(loc)).catch(() => {});
+    } else {
+      AsyncStorage.removeItem(LAST_LOCATION_KEY).catch(() => {});
+    }
+  };
 
   const setBrowseFilters = (
     updater: BrowseFilters | ((prev: BrowseFilters) => BrowseFilters)
@@ -239,6 +267,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       browseFilters,
       setBrowseFilters,
       resetBrowseFilters,
+      lastLocation,
+      setLastLocation,
       login,
       logout,
       sendOtp,
@@ -251,7 +281,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       apiPost,
       apiPatch,
     }),
-    [user, token, isLoading, cart, cartRestaurantId, browseFilters]
+    [user, token, isLoading, cart, cartRestaurantId, browseFilters, lastLocation]
   );
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

@@ -1,26 +1,31 @@
 import { Router } from "express";
 import { db } from "@workspace/db";
 import { restaurantsTable, menuItemsTable, tabChecksTable } from "@workspace/db/schema";
-import { eq, ilike, or, and } from "drizzle-orm";
+import { eq, ilike, or, and, sql, isNotNull } from "drizzle-orm";
+import { geocodeQuery } from "../lib/geocoder";
 
 const router = Router();
 
-function formatRestaurant(r: typeof restaurantsTable.$inferSelect) {
+function formatRestaurant(r: typeof restaurantsTable.$inferSelect, distanceMi?: number) {
   return {
     id: r.id,
     name: r.name,
     address: r.address,
     city: r.city,
+    state: r.state,
     zip: r.zip,
     cuisineType: r.cuisineType,
     hours: r.hours,
     photos: r.photos || [],
+    latitude: r.latitude ? Number(r.latitude) : null,
+    longitude: r.longitude ? Number(r.longitude) : null,
     rating: r.rating ? Number(r.rating) : null,
     reviewCount: r.reviewCount,
     priceRange: r.priceRange,
     description: r.description,
     isPartner: r.isPartner,
     isFeatured: r.isFeatured,
+    ...(distanceMi !== undefined ? { distanceMi: Math.round(distanceMi * 10) / 10 } : {}),
   };
 }
 
@@ -38,6 +43,89 @@ function formatMenuItem(m: typeof menuItemsTable.$inferSelect) {
     isPopular: m.isPopular,
   };
 }
+
+// ---------- Geocoding & Nearby ----------
+
+router.get("/geocode", async (req, res) => {
+  try {
+    const q = String((req.query as any).q || "").trim();
+    if (!q) {
+      res.status(400).json({ error: "Query parameter 'q' is required" });
+      return;
+    }
+    const result = await geocodeQuery(q);
+    if (!result) {
+      res.status(404).json({ error: "Could not find that location. Enter a US city or ZIP code." });
+      return;
+    }
+    res.json(result);
+  } catch (err) {
+    req.log.error({ err }, "Geocode error");
+    res.status(500).json({ error: "Geocoding failed" });
+  }
+});
+
+router.get("/restaurants/nearby", async (req, res) => {
+  try {
+    const lat = Number((req.query as any).lat);
+    const lng = Number((req.query as any).lng);
+    const radius = Number((req.query as any).radius ?? 25);
+    const rawLimit = (req.query as any).limit;
+    const limit = rawLimit === undefined ? 50 : Number(rawLimit);
+    if (!isFinite(lat) || !isFinite(lng)) {
+      res.status(400).json({ error: "lat and lng are required numbers" });
+      return;
+    }
+    if (lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+      res.status(400).json({ error: "lat must be -90..90 and lng must be -180..180" });
+      return;
+    }
+    if (!isFinite(radius) || radius <= 0 || radius > 500) {
+      res.status(400).json({ error: "radius must be a positive number up to 500 miles" });
+      return;
+    }
+    if (!isFinite(limit) || limit <= 0 || !Number.isInteger(limit)) {
+      res.status(400).json({ error: "limit must be a positive integer" });
+      return;
+    }
+    const cappedLimit = Math.min(limit, 100);
+
+    // Haversine formula in SQL — earth radius 3958.8 miles
+    const distanceExpr = sql<number>`(
+      3958.8 * acos(
+        least(1, greatest(-1,
+          cos(radians(${lat})) * cos(radians(${restaurantsTable.latitude}::float8)) *
+          cos(radians(${restaurantsTable.longitude}::float8) - radians(${lng})) +
+          sin(radians(${lat})) * sin(radians(${restaurantsTable.latitude}::float8))
+        ))
+      )
+    )`;
+
+    const rows = await db
+      .select({ r: restaurantsTable, distanceMi: distanceExpr })
+      .from(restaurantsTable)
+      .where(
+        and(
+          isNotNull(restaurantsTable.latitude),
+          isNotNull(restaurantsTable.longitude),
+          eq(restaurantsTable.isActive, true),
+          sql`${distanceExpr} <= ${radius}`,
+        ),
+      )
+      .orderBy(distanceExpr)
+      .limit(cappedLimit);
+
+    res.json({
+      restaurants: rows.map((row) => formatRestaurant(row.r, Number(row.distanceMi))),
+      total: rows.length,
+      center: { lat, lng },
+      radius,
+    });
+  } catch (err) {
+    req.log.error({ err }, "Nearby restaurants error");
+    res.status(500).json({ error: "Internal server error" });
+  }
+});
 
 router.get("/restaurants/featured", async (req, res) => {
   try {

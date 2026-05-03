@@ -80,7 +80,7 @@ function RestaurantCard({ restaurant, onPress }: { restaurant: Restaurant; onPre
 export default function HomeScreen() {
   const insets = useSafeAreaInsets();
   const tabBarHeight = useBottomTabBarHeight();
-  const { user, apiGet } = useApp();
+  const { user, apiGet, lastLocation } = useApp();
   const [refreshing, setRefreshing] = useState(false);
 
   const { data: featuredData, refetch: refetchFeatured, isLoading: loadingFeatured } = useQuery({
@@ -126,17 +126,27 @@ export default function HomeScreen() {
         </TouchableOpacity>
       </View>
 
-      {/* Search Bar */}
+      {/* Location Search Pill */}
       <TouchableOpacity
         style={styles.searchBar}
         onPress={() => {
           Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-          router.push("/(tabs)/search");
+          router.push("/location-search");
         }}
         activeOpacity={0.9}
       >
-        <Ionicons name="search" size={20} color={Colors.light.textMuted} />
-        <Text style={styles.searchPlaceholder}>Search restaurants or dishes...</Text>
+        <Ionicons name="location-outline" size={20} color={Colors.primary} />
+        <View style={{ flex: 1 }}>
+          <Text style={styles.searchPlaceholder}>
+            {lastLocation ? "Find restaurants" : "Search by city or ZIP..."}
+          </Text>
+          {lastLocation && (
+            <Text style={styles.searchSubtitle} numberOfLines={1}>
+              Showing near {lastLocation.label}
+            </Text>
+          )}
+        </View>
+        <Ionicons name="chevron-forward" size={18} color={Colors.light.textMuted} />
       </TouchableOpacity>
 
       {/* Occasions */}
@@ -298,8 +308,14 @@ const styles = StyleSheet.create({
   },
   searchPlaceholder: {
     fontSize: 15,
+    fontFamily: "Inter_500Medium",
+    color: Colors.light.text,
+  },
+  searchSubtitle: {
+    fontSize: 12,
     fontFamily: "Inter_400Regular",
     color: Colors.light.textMuted,
+    marginTop: 2,
   },
   section: { marginTop: 28 },
   sectionHeader: {

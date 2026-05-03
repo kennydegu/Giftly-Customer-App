@@ -14,6 +14,8 @@ export const restaurantsTable = pgTable("restaurants", {
   cuisineType: text("cuisine_type"),
   hours: text("hours"),
   photos: text("photos").array(),
+  latitude: numeric("latitude", { precision: 9, scale: 6 }),
+  longitude: numeric("longitude", { precision: 9, scale: 6 }),
   rating: numeric("rating", { precision: 3, scale: 1 }),
   reviewCount: integer("review_count").default(0),
   priceRange: text("price_range"),
