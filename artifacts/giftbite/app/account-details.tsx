@@ -54,45 +54,75 @@ function Chip({ label, active, onPress }: { label: string; active: boolean; onPr
   );
 }
 
-type BadgeVariant = "shared" | "private" | "conditional-on" | "conditional-off";
+type BadgeVariant = "shared" | "private" | "conditional-on" | "conditional-off" | "mixed";
+type IoniconName = React.ComponentProps<typeof Ionicons>["name"];
+
+const BADGE_CONFIG: Record<
+  BadgeVariant,
+  { icon: IoniconName; label: string; bg: string; fg: string; border: string; explainer: string }
+> = {
+  shared: {
+    icon: "earth",
+    label: "Shared with gift-givers",
+    bg: Colors.primary + "15",
+    fg: Colors.primary,
+    border: Colors.primary + "40",
+    explainer:
+      "Anyone sending you a Giftly gift can see this. We use it so they know who they're gifting to.",
+  },
+  "conditional-on": {
+    icon: "earth",
+    label: "Shared (sharing is ON)",
+    bg: Colors.primary + "15",
+    fg: Colors.primary,
+    border: Colors.primary + "40",
+    explainer:
+      "Right now this is visible to gift-givers because Share Favorites is ON. Turn the toggle off in Privacy & Sharing to hide it.",
+  },
+  "conditional-off": {
+    icon: "lock-closed",
+    label: "Hidden (sharing is OFF)",
+    bg: Colors.light.surface,
+    fg: Colors.light.textSecondary,
+    border: Colors.light.border,
+    explainer:
+      "Hidden from gift-givers because Share Favorites is OFF. Turn the toggle on in Privacy & Sharing to share it.",
+  },
+  private: {
+    icon: "lock-closed",
+    label: "Private — only you",
+    bg: Colors.light.surface,
+    fg: Colors.light.textSecondary,
+    border: Colors.light.border,
+    explainer:
+      "This is never shared with gift-givers. We only use it for your own account, sign-in, or notifications.",
+  },
+  mixed: {
+    icon: "information-circle",
+    label: "Mixed visibility",
+    bg: Colors.accent + "15",
+    fg: Colors.accent,
+    border: Colors.accent + "40",
+    explainer:
+      "Some items in this section are shared with gift-givers and some are private. Each row shows its own visibility.",
+  },
+};
 
 function VisibilityBadge({ variant }: { variant: BadgeVariant }) {
-  const config: Record<BadgeVariant, { icon: string; label: string; bg: string; fg: string; border: string }> = {
-    shared: {
-      icon: "earth",
-      label: "Shared with gift-givers",
-      bg: Colors.primary + "15",
-      fg: Colors.primary,
-      border: Colors.primary + "40",
-    },
-    "conditional-on": {
-      icon: "earth",
-      label: "Shared (sharing is ON)",
-      bg: Colors.primary + "15",
-      fg: Colors.primary,
-      border: Colors.primary + "40",
-    },
-    "conditional-off": {
-      icon: "lock-closed",
-      label: "Hidden (sharing is OFF)",
-      bg: Colors.light.surface,
-      fg: Colors.light.textSecondary,
-      border: Colors.light.border,
-    },
-    private: {
-      icon: "lock-closed",
-      label: "Private — only you",
-      bg: Colors.light.surface,
-      fg: Colors.light.textSecondary,
-      border: Colors.light.border,
-    },
-  };
-  const c = config[variant];
+  const c = BADGE_CONFIG[variant];
   return (
-    <View style={[styles.badge, { backgroundColor: c.bg, borderColor: c.border }]}>
-      <Ionicons name={c.icon as any} size={11} color={c.fg} />
+    <TouchableOpacity
+      accessibilityRole="button"
+      accessibilityLabel={`${c.label}. Tap for details.`}
+      activeOpacity={0.7}
+      onPress={() => Alert.alert(c.label, c.explainer)}
+      style={[styles.badge, { backgroundColor: c.bg, borderColor: c.border }]}
+      hitSlop={6}
+    >
+      <Ionicons name={c.icon} size={11} color={c.fg} />
       <Text style={[styles.badgeText, { color: c.fg }]}>{c.label}</Text>
-    </View>
+      <Ionicons name="information-circle-outline" size={11} color={c.fg} />
+    </TouchableOpacity>
   );
 }
 
@@ -224,7 +254,7 @@ export default function AccountDetailsScreen() {
         keyboardShouldPersistTaps="handled"
       >
         {/* Basic info */}
-        <SectionHeader label="Basic info" />
+        <SectionHeader label="Basic info" badge="mixed" />
         <View style={styles.card}>
           <Field label="Name" badge="shared">
             <TextInput
@@ -375,7 +405,7 @@ export default function AccountDetailsScreen() {
         </View>
 
         {/* Privacy & Sharing */}
-        <SectionHeader label="Privacy & Sharing" />
+        <SectionHeader label="Privacy & Sharing" badge="mixed" />
         <View
           ref={privacyRef}
           collapsable={false}
@@ -446,6 +476,7 @@ export default function AccountDetailsScreen() {
           <BucketItem text="Gender" muted />
           <BucketItem text="Saved payment methods" muted />
           <BucketItem text="Your gift history" muted />
+          <BucketItem text="Push notification token" muted />
         </View>
       </ScrollView>
 
