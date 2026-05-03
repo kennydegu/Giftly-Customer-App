@@ -43,12 +43,21 @@ export async function sendPushNotification(token: string | null | undefined, pay
         data: payload.data || {},
       }),
     });
-    const json = (await res.json().catch(() => null)) as any;
+    interface ExpoPushTicket {
+      status?: "ok" | "error";
+      message?: string;
+      details?: Record<string, unknown>;
+    }
+    interface ExpoPushResponse {
+      data?: ExpoPushTicket | ExpoPushTicket[];
+      errors?: Array<{ code?: string; message?: string }>;
+    }
+    const json = (await res.json().catch(() => null)) as ExpoPushResponse | null;
     if (!res.ok) {
       logger.warn({ status: res.status, json }, "Expo push API non-2xx");
       return;
     }
-    const ticket = json?.data;
+    const ticket = Array.isArray(json?.data) ? json?.data[0] : json?.data;
     if (ticket?.status === "error") {
       logger.warn({ ticket }, "Expo push ticket error");
     } else {

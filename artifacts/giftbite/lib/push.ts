@@ -32,9 +32,15 @@ export async function registerForPushNotificationsAsync(): Promise<string | null
       });
     }
 
-    const projectId =
-      (Constants.expoConfig as any)?.extra?.eas?.projectId ||
-      (Constants as any)?.easConfig?.projectId;
+    interface EasExtra {
+      eas?: { projectId?: string };
+    }
+    interface ConstantsWithEas {
+      easConfig?: { projectId?: string };
+    }
+    const easExtra = Constants.expoConfig?.extra as EasExtra | undefined;
+    const easConfig = (Constants as unknown as ConstantsWithEas).easConfig;
+    const projectId = easExtra?.eas?.projectId || easConfig?.projectId;
 
     const tokenResponse = await Notifications.getExpoPushTokenAsync(
       projectId ? { projectId } : undefined,
