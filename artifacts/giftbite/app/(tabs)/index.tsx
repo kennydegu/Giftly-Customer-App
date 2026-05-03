@@ -151,12 +151,19 @@ export default function HomeScreen() {
 
       {/* Occasions */}
       <View style={styles.section}>
-        <Text style={styles.sectionTitle}>What's the occasion?</Text>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.occasionScroll}>
-          {OCCASIONS.map((occ) => (
+        <View style={styles.sectionHeader}>
+          <Text style={styles.sectionTitle}>What's the occasion?</Text>
+        </View>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.occasionScroll}
+          style={styles.occasionScrollView}
+        >
+          {OCCASIONS.map((occ, idx) => (
             <TouchableOpacity
               key={occ.label}
-              style={styles.occasionPill}
+              style={[styles.occasionPill, idx < OCCASIONS.length - 1 && styles.occasionPillSpacing]}
               onPress={() => {
                 Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
                 router.push({ pathname: "/(tabs)/search", params: { occasion: occ.label } });
@@ -335,11 +342,15 @@ const styles = StyleSheet.create({
     fontFamily: "Inter_600SemiBold",
     color: Colors.primary,
   },
-  occasionScroll: { paddingHorizontal: 20, gap: 10 },
+  occasionScrollView: { flexGrow: 0 },
+  occasionScroll: { paddingHorizontal: 20 },
   occasionPill: {
     alignItems: "center",
     gap: 8,
     width: 76,
+  },
+  occasionPillSpacing: {
+    marginRight: 10,
   },
   occasionIconBg: {
     width: 56,
