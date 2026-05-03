@@ -389,7 +389,12 @@ export default function GiftBuilderScreen() {
         {/* Occasion */}
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Occasion</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            style={{ marginHorizontal: -20 }}
+            contentContainerStyle={{ gap: 8, paddingHorizontal: 20 }}
+          >
             {OCCASIONS.map((o) => (
               <TouchableOpacity
                 key={o}
