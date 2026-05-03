@@ -150,6 +150,7 @@ export default function HomeScreen() {
         </View>
         <ScrollView
           horizontal
+          nestedScrollEnabled
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.occasionScroll}
           style={styles.occasionScrollView}
@@ -185,7 +186,7 @@ export default function HomeScreen() {
           {loadingFeatured ? (
             <ActivityIndicator color={Colors.primary} style={{ padding: 20 }} />
           ) : (
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 20, gap: 12 }}>
+            <ScrollView horizontal nestedScrollEnabled showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 20, gap: 12 }}>
               {featured.map((r) => (
                 <TouchableOpacity
                   key={r.id}
