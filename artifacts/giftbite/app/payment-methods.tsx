@@ -17,34 +17,62 @@ import { Ionicons } from "@expo/vector-icons";
 import { Colors } from "@/constants/colors";
 import { useApp, detectCardBrand, CardBrand, SavedCard } from "@/context/AppContext";
 import * as Haptics from "expo-haptics";
+import { useStripe } from "@stripe/stripe-react-native";
 
-const BRAND_LABEL: Record<CardBrand, string> = {
+const STRIPE_PUBLISHABLE_KEY =
+  process.env.EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY || "";
+
+const BRAND_LABEL_MAP: Record<string, string> = {
   visa: "Visa",
   mastercard: "Mastercard",
   amex: "Amex",
+  "american express": "Amex",
   discover: "Discover",
+  diners: "Diners",
+  jcb: "JCB",
+  unionpay: "UnionPay",
   unknown: "Card",
 };
 
-const BRAND_COLOR: Record<CardBrand, string> = {
+const BRAND_COLOR_MAP: Record<string, string> = {
   visa: "#1A1F71",
   mastercard: "#EB001B",
   amex: "#2E77BB",
+  "american express": "#2E77BB",
   discover: "#FF6000",
+  diners: "#0079BE",
+  jcb: "#0E4C96",
+  unionpay: "#E21836",
   unknown: Colors.light.textMuted,
 };
 
+function brandLabel(brand: CardBrand): string {
+  return BRAND_LABEL_MAP[String(brand).toLowerCase()] || "Card";
+}
+function brandColor(brand: CardBrand): string {
+  return BRAND_COLOR_MAP[String(brand).toLowerCase()] || Colors.light.textMuted;
+}
+
 function CardBrandBadge({ brand, size = 14 }: { brand: CardBrand; size?: number }) {
   return (
-    <View style={[styles.brandBadge, { backgroundColor: BRAND_COLOR[brand] }]}>
-      <Text style={[styles.brandBadgeText, { fontSize: size - 2 }]}>{BRAND_LABEL[brand].toUpperCase()}</Text>
+    <View style={[styles.brandBadge, { backgroundColor: brandColor(brand) }]}>
+      <Text style={[styles.brandBadgeText, { fontSize: size - 2 }]}>{brandLabel(brand).toUpperCase()}</Text>
     </View>
   );
 }
 
 export default function PaymentMethodsScreen() {
   const insets = useSafeAreaInsets();
-  const { savedCards, addSavedCard, deleteSavedCard, setDefaultCard } = useApp();
+  const {
+    savedCards,
+    addSavedCard,
+    deleteSavedCard,
+    setDefaultCard,
+    createPaymentMethodFromToken,
+    createSetupIntent,
+  } = useApp();
+  const useStripeTokenization = STRIPE_PUBLISHABLE_KEY.startsWith("pk_");
+  const { initPaymentSheet, presentPaymentSheet } = useStripe();
   const [showForm, setShowForm] = useState(savedCards.length === 0);
   const [number, setNumber] = useState("");
   const [expiry, setExpiry] = useState("");
@@ -97,10 +125,51 @@ export default function PaymentMethodsScreen() {
     }
     setSaving(true);
     try {
+      // Mock/dev path (no STRIPE publishable key): the server stores only the
+      // brand/last4/exp + a synthetic `pm_mock_*` id. Never the full PAN.
       await addSavedCard({ number: digits, expiry, name, isDefault: makeDefault });
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       resetForm();
       setShowForm(false);
+    } catch (e: any) {
+      Alert.alert("Couldn't save card", e?.message || "Please try again.");
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  // Stripe PaymentSheet path: collect & confirm a SetupIntent so card details
+  // never touch our server, then attach the resulting PaymentMethod.
+  const handleAddWithStripe = async () => {
+    setSaving(true);
+    try {
+      const intent = await createSetupIntent();
+      const initRes = await initPaymentSheet({
+        merchantDisplayName: "Giftly",
+        customerId: intent.customerId,
+        customerEphemeralKeySecret: intent.ephemeralKey,
+        setupIntentClientSecret: intent.clientSecret,
+        allowsDelayedPaymentMethods: false,
+        returnURL: "giftly://stripe-redirect",
+      });
+      if (initRes.error) throw new Error(initRes.error.message);
+
+      const presentRes = await presentPaymentSheet();
+      if (presentRes.error) {
+        if (presentRes.error.code === "Canceled") return;
+        throw new Error(presentRes.error.message);
+      }
+
+      // Hand the SetupIntent id to our server. The server will retrieve it
+      // from Stripe, verify it succeeded against THIS user's customer, and
+      // only then attach + store the PaymentMethod.
+      await createPaymentMethodFromToken(intent.setupIntentId, savedCards.length === 0 || makeDefault);
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      setShowForm(false);
+    } catch (e: any) {
+      Alert.alert("Couldn't add card", e?.message || "Please try again.");
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
     } finally {
       setSaving(false);
     }
@@ -109,7 +178,7 @@ export default function PaymentMethodsScreen() {
   const confirmDelete = (card: SavedCard) => {
     Alert.alert(
       "Delete card",
-      `Remove ${BRAND_LABEL[card.brand]} ending in ${card.last4}?`,
+      `Remove ${brandLabel(card.brand)} ending in ${card.last4}?`,
       [
         { text: "Cancel", style: "cancel" },
         {
@@ -161,12 +230,12 @@ export default function PaymentMethodsScreen() {
             <Text style={styles.sectionTitle}>Your Cards</Text>
             {savedCards.map((card) => (
               <View key={card.id} style={styles.cardRow}>
-                <View style={[styles.cardThumb, { backgroundColor: BRAND_COLOR[card.brand] }]}>
+                <View style={[styles.cardThumb, { backgroundColor: brandColor(card.brand) }]}>
                   <Ionicons name="card" size={22} color="#fff" />
                 </View>
                 <View style={{ flex: 1 }}>
                   <View style={styles.cardTopRow}>
-                    <Text style={styles.cardBrand}>{BRAND_LABEL[card.brand]}</Text>
+                    <Text style={styles.cardBrand}>{brandLabel(card.brand)}</Text>
                     {card.isDefault && (
                       <View style={styles.defaultBadge}>
                         <Text style={styles.defaultBadgeText}>Default</Text>
@@ -175,7 +244,7 @@ export default function PaymentMethodsScreen() {
                   </View>
                   <Text style={styles.cardNumber}>•••• •••• •••• {card.last4}</Text>
                   <Text style={styles.cardMeta}>
-                    {card.name} · Exp {card.expiry}
+                    {card.name ? `${card.name} · ` : ""}Exp {card.expiry}
                   </Text>
                   {!card.isDefault && (
                     <TouchableOpacity onPress={() => setDefaultCard(card.id)} style={styles.setDefaultBtn}>
@@ -193,10 +262,53 @@ export default function PaymentMethodsScreen() {
 
         {!showForm ? (
           <View style={styles.section}>
-            <TouchableOpacity style={styles.addBtn} onPress={() => setShowForm(true)} activeOpacity={0.85}>
+            <TouchableOpacity
+              style={styles.addBtn}
+              onPress={() => (useStripeTokenization ? handleAddWithStripe() : setShowForm(true))}
+              activeOpacity={0.85}
+              disabled={saving}
+            >
               <Ionicons name="add-circle-outline" size={20} color={Colors.primary} />
-              <Text style={styles.addBtnText}>Add new card</Text>
+              <Text style={styles.addBtnText}>
+                {useStripeTokenization ? "Add card with Stripe" : "Add new card"}
+              </Text>
             </TouchableOpacity>
+            {useStripeTokenization && (
+              <View style={[styles.secureNote, { marginTop: 12 }]}>
+                <Ionicons name="shield-checkmark-outline" size={14} color={Colors.success} />
+                <Text style={styles.secureNoteText}>
+                  Card details are collected by Stripe in a secure sheet — we never see them.
+                </Text>
+              </View>
+            )}
+          </View>
+        ) : useStripeTokenization ? (
+          <View style={styles.section}>
+            <View style={styles.formHeader}>
+              <Text style={styles.sectionTitle}>Add a Card</Text>
+              {savedCards.length > 0 && (
+                <TouchableOpacity onPress={() => setShowForm(false)} hitSlop={10}>
+                  <Text style={styles.cancelLink}>Cancel</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+            <TouchableOpacity
+              style={styles.saveBtn}
+              onPress={handleAddWithStripe}
+              disabled={saving}
+              activeOpacity={0.9}
+            >
+              <Ionicons name="lock-closed" size={18} color="#fff" />
+              <Text style={styles.saveBtnText}>
+                {saving ? "Opening Stripe…" : "Continue with Stripe"}
+              </Text>
+            </TouchableOpacity>
+            <View style={styles.secureNote}>
+              <Ionicons name="shield-checkmark-outline" size={14} color={Colors.success} />
+              <Text style={styles.secureNoteText}>
+                Card details are collected by Stripe in a secure sheet — we never see them.
+              </Text>
+            </View>
           </View>
         ) : (
           <View style={styles.section}>
@@ -291,7 +403,11 @@ export default function PaymentMethodsScreen() {
 
             <View style={styles.secureNote}>
               <Ionicons name="shield-checkmark-outline" size={14} color={Colors.success} />
-              <Text style={styles.secureNoteText}>Card details are stored locally on your device.</Text>
+              <Text style={styles.secureNoteText}>
+                {useStripeTokenization
+                  ? "Card details go directly to Stripe — we never see or store your card number."
+                  : "Demo mode — only the brand and last 4 digits are stored. Configure Stripe to enable real card vaulting."}
+              </Text>
             </View>
           </View>
         )}

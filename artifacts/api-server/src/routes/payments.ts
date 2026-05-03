@@ -1,8 +1,9 @@
 import { Router } from "express";
 import { db } from "@workspace/db";
-import { menuItemsTable, giftsTable } from "@workspace/db/schema";
-import { eq } from "drizzle-orm";
+import { menuItemsTable, giftsTable, paymentMethodsTable, usersTable } from "@workspace/db/schema";
+import { and, eq } from "drizzle-orm";
 import { requireAuth } from "../lib/auth";
+import { chargeOffSession, isStripeConfigured } from "../lib/stripe";
 import {
   sendPushNotification,
   getPushTokenForUserId,
@@ -96,9 +97,9 @@ router.post("/payments/create-intent", requireAuth, async (req, res) => {
 
 router.post("/payments/gift/:giftId", requireAuth, async (req, res) => {
   try {
-    const { giftId } = req.params;
-    const { paymentMethod, cardLast4 } = req.body;
-    const user = (req as any).user;
+    const giftId = String(req.params.giftId);
+    const { paymentMethodId } = req.body as { paymentMethodId?: string };
+    const user = (req as any).user as typeof usersTable.$inferSelect;
 
     const [gift] = await db.select().from(giftsTable).where(eq(giftsTable.id, giftId)).limit(1);
 
@@ -117,31 +118,67 @@ router.post("/payments/gift/:giftId", requireAuth, async (req, res) => {
       return;
     }
 
+    // Resolve which saved payment method to charge.
+    let savedPm: typeof paymentMethodsTable.$inferSelect | undefined;
+    if (paymentMethodId) {
+      const [row] = await db
+        .select()
+        .from(paymentMethodsTable)
+        .where(and(eq(paymentMethodsTable.id, paymentMethodId), eq(paymentMethodsTable.userId, user.id)))
+        .limit(1);
+      savedPm = row;
+    } else {
+      const [row] = await db
+        .select()
+        .from(paymentMethodsTable)
+        .where(and(eq(paymentMethodsTable.userId, user.id), eq(paymentMethodsTable.isDefault, true)))
+        .limit(1);
+      savedPm = row;
+    }
+
+    if (!savedPm) {
+      res.status(400).json({ error: "No saved payment method. Add a card first." });
+      return;
+    }
+
     const totalCents = Math.round(Number(gift.totalAmount) * 100);
 
     let paymentIntentId: string;
 
-    if (process.env.STRIPE_SECRET_KEY) {
-      const response = await fetch("https://api.stripe.com/v1/payment_intents", {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${process.env.STRIPE_SECRET_KEY}`,
-          "Content-Type": "application/x-www-form-urlencoded",
-        },
-        body: new URLSearchParams({
-          amount: totalCents.toString(),
-          currency: "usd",
-          "automatic_payment_methods[enabled]": "true",
-          "metadata[giftId]": giftId,
-          "metadata[feeAmount]": gift.feeAmount.toString(),
-        }).toString(),
-      });
-      const intent = await response.json() as any;
-      if (!response.ok) {
-        res.status(400).json({ error: intent.error?.message || "Payment error" });
+    if (isStripeConfigured()) {
+      // In a real Stripe environment, never silently mock-charge a legacy
+      // demo card. Force the user to re-add the card via PaymentSheet.
+      if (savedPm.stripePaymentMethodId.startsWith("pm_mock_")) {
+        res.status(400).json({
+          error: "This saved card is from demo mode and can't be charged. Please remove it and add a new card.",
+        });
         return;
       }
-      paymentIntentId = intent.id;
+      if (!user.stripeCustomerId || user.stripeCustomerId.startsWith("cus_mock_")) {
+        res.status(400).json({ error: "Missing Stripe customer for user" });
+        return;
+      }
+      try {
+        const intent = await chargeOffSession({
+          customerId: user.stripeCustomerId,
+          paymentMethodId: savedPm.stripePaymentMethodId,
+          amountCents: totalCents,
+          metadata: {
+            giftId,
+            feeAmount: String(gift.feeAmount),
+            userId: user.id,
+          },
+        });
+        if (intent.status !== "succeeded") {
+          res.status(402).json({ error: `Payment ${intent.status}`, paymentIntentId: intent.id });
+          return;
+        }
+        paymentIntentId = intent.id;
+      } catch (err: any) {
+        req.log.error({ err: err?.stripe || err }, "Stripe charge failed");
+        res.status(402).json({ error: err.message || "Payment failed" });
+        return;
+      }
     } else {
       paymentIntentId = `pi_mock_${Date.now()}`;
     }
@@ -176,6 +213,8 @@ router.post("/payments/gift/:giftId", requireAuth, async (req, res) => {
     res.json({
       success: true,
       paymentIntentId,
+      paymentMethodId: savedPm.id,
+      cardLast4: savedPm.last4,
       gift: {
         id: updated.id,
         status: updated.status,

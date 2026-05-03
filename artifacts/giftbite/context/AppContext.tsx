@@ -85,14 +85,14 @@ export interface FavoritesState {
   menuItems: FavoriteMenuItem[];
 }
 
-export type CardBrand = "visa" | "mastercard" | "amex" | "discover" | "unknown";
+export type CardBrand = "visa" | "mastercard" | "amex" | "discover" | "unknown" | string;
 
 export interface SavedCard {
   id: string;
   brand: CardBrand;
   last4: string;
   expiry: string; // MM/YY
-  name: string;
+  name: string | null;
   isDefault: boolean;
 }
 
@@ -139,6 +139,9 @@ interface AppContextValue {
   fetchPublicProfile: (e164Phone: string) => Promise<PublicProfile>;
   savedCards: SavedCard[];
   addSavedCard: (input: { number: string; expiry: string; name: string; isDefault?: boolean }) => Promise<SavedCard>;
+  createPaymentMethodFromToken: (setupIntentId: string, isDefault?: boolean) => Promise<SavedCard>;
+  createSetupIntent: () => Promise<{ clientSecret: string; setupIntentId: string; customerId: string; ephemeralKey: string; publishableKey: string | null }>;
+  refreshSavedCards: () => Promise<void>;
   deleteSavedCard: (id: string) => Promise<void>;
   setDefaultCard: (id: string) => Promise<void>;
   defaultCard: SavedCard | null;
@@ -160,7 +163,6 @@ const BROWSE_FILTERS_KEY = "giftly_browse_filters";
 const LAST_LOCATION_KEY = "giftly_last_location";
 const SAVED_CARDS_KEY_PREFIX = "giftly_saved_cards_";
 const LEGACY_SAVED_CARDS_KEY = "giftly_saved_cards";
-const savedCardsKeyForUser = (userId: string) => `${SAVED_CARDS_KEY_PREFIX}${userId}`;
 
 const AppContext = createContext<AppContextValue | null>(null);
 
@@ -177,7 +179,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [lastLocation, setLastLocationState] = useState<LastLocation | null>(null);
   const [favorites, setFavorites] = useState<FavoritesState>(EMPTY_FAVORITES);
   const [savedCards, setSavedCards] = useState<SavedCard[]>([]);
-  const [cardsHydrated, setCardsHydrated] = useState(false);
   const tokenRef = useRef<string | null>(null);
   tokenRef.current = token;
 
@@ -189,8 +190,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
           AsyncStorage.getItem("giftly_user"),
           AsyncStorage.getItem(BROWSE_FILTERS_KEY),
           AsyncStorage.removeItem(LAST_LOCATION_KEY).catch(() => {}),
-          // Drop legacy globally-keyed cards from any prior install
+          // Drop legacy globally-keyed cards from any prior install — cards
+          // now live on the server (Stripe-vaulted), not on the device.
           AsyncStorage.removeItem(LEGACY_SAVED_CARDS_KEY).catch(() => {}),
+          // Drop any per-user card caches from the previous AsyncStorage flow.
+          (async () => {
+            try {
+              const keys = await AsyncStorage.getAllKeys();
+              const stale = keys.filter((k) => k.startsWith(SAVED_CARDS_KEY_PREFIX));
+              if (stale.length) await AsyncStorage.multiRemove(stale);
+            } catch {}
+          })(),
         ]);
         if (savedToken && savedUser) {
           setToken(savedToken);
@@ -209,41 +219,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
     };
     restore();
   }, []);
-
-  // Load saved cards scoped to the current user; reset on logout.
-  useEffect(() => {
-    let cancelled = false;
-    if (!user?.id) {
-      setSavedCards([]);
-      setCardsHydrated(false);
-      return;
-    }
-    const userId = user.id;
-    (async () => {
-      try {
-        const raw = await AsyncStorage.getItem(savedCardsKeyForUser(userId));
-        if (cancelled) return;
-        if (raw) {
-          try {
-            const parsed = JSON.parse(raw);
-            setSavedCards(Array.isArray(parsed) ? parsed : []);
-          } catch {
-            setSavedCards([]);
-          }
-        } else {
-          setSavedCards([]);
-        }
-      } finally {
-        if (!cancelled) setCardsHydrated(true);
-      }
-    })();
-    return () => { cancelled = true; };
-  }, [user?.id]);
-
-  useEffect(() => {
-    if (!cardsHydrated || !user?.id) return;
-    AsyncStorage.setItem(savedCardsKeyForUser(user.id), JSON.stringify(savedCards)).catch(() => {});
-  }, [savedCards, cardsHydrated, user?.id]);
 
   useEffect(() => {
     if (!filtersHydrated) return;
@@ -457,43 +432,75 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const isFavoriteRestaurant = useCallback((id: string) => favorites.restaurantIds.includes(id), [favorites.restaurantIds]);
   const isFavoriteMenuItem = useCallback((id: string) => favorites.menuItemIds.includes(id), [favorites.menuItemIds]);
 
+  const refreshSavedCards = useCallback(async () => {
+    if (!tokenRef.current) {
+      setSavedCards([]);
+      return;
+    }
+    try {
+      const data = await apiGet("/me/payment-methods");
+      setSavedCards(Array.isArray(data?.paymentMethods) ? data.paymentMethods : []);
+    } catch {}
+  }, [apiGet]);
+
+  useEffect(() => {
+    if (token) refreshSavedCards();
+    else setSavedCards([]);
+  }, [token, refreshSavedCards]);
+
   const addSavedCard = useCallback(async (input: { number: string; expiry: string; name: string; isDefault?: boolean }) => {
-    const digits = input.number.replace(/\D/g, "");
-    const last4 = digits.slice(-4);
-    const brand = detectCardBrand(digits);
-    const id = `card_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-    const card: SavedCard = {
-      id,
-      brand,
-      last4,
+    // The server stores the Stripe PaymentMethod id; never the PAN. In dev/mock
+    // mode (no STRIPE_SECRET_KEY) the server accepts these test fields and
+    // generates a `pm_mock_*` id. With Stripe configured, callers must use the
+    // /me/payment-methods/setup-intent flow and POST the resulting
+    // paymentMethodId via createPaymentMethodFromToken.
+    const data = await apiPost("/me/payment-methods", {
+      number: input.number,
       expiry: input.expiry,
       name: input.name.trim(),
-      isDefault: false,
-    };
-    setSavedCards((prev) => {
-      const shouldDefault = input.isDefault || prev.length === 0;
-      const next = shouldDefault
-        ? [...prev.map((c) => ({ ...c, isDefault: false })), { ...card, isDefault: true }]
-        : [...prev, card];
-      return next;
+      isDefault: input.isDefault,
     });
-    return { ...card, isDefault: input.isDefault || savedCards.length === 0 };
-  }, [savedCards.length]);
+    const cards: SavedCard[] = Array.isArray(data?.paymentMethods) ? data.paymentMethods : [];
+    setSavedCards(cards);
+    return data.paymentMethod as SavedCard;
+  }, [apiPost]);
+
+  const createPaymentMethodFromToken = useCallback(async (setupIntentId: string, isDefault?: boolean) => {
+    // The server retrieves the SetupIntent from Stripe, validates it succeeded
+    // and belongs to this user's customer, then attaches and stores the
+    // resulting PaymentMethod. We never send a raw paymentMethodId.
+    const data = await apiPost("/me/payment-methods", { setupIntentId, isDefault });
+    const cards: SavedCard[] = Array.isArray(data?.paymentMethods) ? data.paymentMethods : [];
+    setSavedCards(cards);
+    return data.paymentMethod as SavedCard;
+  }, [apiPost]);
+
+  const createSetupIntent = useCallback(async () => {
+    return apiPost("/me/payment-methods/setup-intent", {});
+  }, [apiPost]);
 
   const deleteSavedCard = useCallback(async (id: string) => {
-    setSavedCards((prev) => {
-      const removed = prev.find((c) => c.id === id);
-      const next = prev.filter((c) => c.id !== id);
-      if (removed?.isDefault && next.length > 0 && !next.some((c) => c.isDefault)) {
-        next[0] = { ...next[0], isDefault: true };
-      }
-      return next;
-    });
-  }, []);
+    // Optimistic remove
+    setSavedCards((prev) => prev.filter((c) => c.id !== id));
+    try {
+      const data = await apiDelete(`/me/payment-methods/${id}`);
+      const cards: SavedCard[] = Array.isArray(data?.paymentMethods) ? data.paymentMethods : [];
+      setSavedCards(cards);
+    } catch {
+      await refreshSavedCards();
+    }
+  }, [apiDelete, refreshSavedCards]);
 
   const setDefaultCard = useCallback(async (id: string) => {
     setSavedCards((prev) => prev.map((c) => ({ ...c, isDefault: c.id === id })));
-  }, []);
+    try {
+      const data = await apiPatch(`/me/payment-methods/${id}/default`, {});
+      const cards: SavedCard[] = Array.isArray(data?.paymentMethods) ? data.paymentMethods : [];
+      setSavedCards(cards);
+    } catch {
+      await refreshSavedCards();
+    }
+  }, [apiPatch, refreshSavedCards]);
 
   const defaultCard = useMemo(() => savedCards.find((c) => c.isDefault) || null, [savedCards]);
 
@@ -511,14 +518,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setBrowseFilters, resetBrowseFilters, lastLocation, setLastLocation,
       favorites, refreshFavorites, toggleFavoriteRestaurant, toggleFavoriteMenuItem,
       isFavoriteRestaurant, isFavoriteMenuItem, fetchPublicProfile,
-      savedCards, addSavedCard, deleteSavedCard, setDefaultCard, defaultCard,
+      savedCards, addSavedCard, createPaymentMethodFromToken, createSetupIntent,
+      refreshSavedCards, deleteSavedCard, setDefaultCard, defaultCard,
       login, logout, sendOtp, addToCart, removeFromCart, updateCartQuantity, clearCart,
       updateUser, apiGet, apiPost, apiPatch, apiDelete,
     }),
     [user, token, isLoading, cart, cartRestaurantId, browseFilters, lastLocation, favorites,
      refreshFavorites, toggleFavoriteRestaurant, toggleFavoriteMenuItem,
      isFavoriteRestaurant, isFavoriteMenuItem, fetchPublicProfile,
-     savedCards, addSavedCard, deleteSavedCard, setDefaultCard, defaultCard,
+     savedCards, addSavedCard, createPaymentMethodFromToken, createSetupIntent,
+     refreshSavedCards, deleteSavedCard, setDefaultCard, defaultCard,
      apiGet, apiPost, apiPatch, apiDelete]
   );
 

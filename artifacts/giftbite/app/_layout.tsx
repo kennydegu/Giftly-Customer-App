@@ -16,6 +16,9 @@ import { StatusBar } from "expo-status-bar";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { AppProvider } from "@/context/AppContext";
 import { setBaseUrl } from "@workspace/api-client-react";
+import { StripeProvider } from "@stripe/stripe-react-native";
+
+const STRIPE_PUBLISHABLE_KEY = process.env.EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY || "";
 
 SplashScreen.preventAutoHideAsync();
 
@@ -66,7 +69,7 @@ export default function RootLayout() {
 
   if (!fontsLoaded && !fontError) return null;
 
-  return (
+  const tree = (
     <SafeAreaProvider>
       <ErrorBoundary>
         <QueryClientProvider client={queryClient}>
@@ -80,4 +83,16 @@ export default function RootLayout() {
       </ErrorBoundary>
     </SafeAreaProvider>
   );
+
+  if (STRIPE_PUBLISHABLE_KEY) {
+    return (
+      <StripeProvider
+        publishableKey={STRIPE_PUBLISHABLE_KEY}
+        merchantIdentifier="merchant.com.giftly"
+      >
+        {tree}
+      </StripeProvider>
+    );
+  }
+  return tree;
 }

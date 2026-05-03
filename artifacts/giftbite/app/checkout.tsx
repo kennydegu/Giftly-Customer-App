@@ -5,7 +5,6 @@ import {
   StyleSheet,
   ScrollView,
   TouchableOpacity,
-  TextInput,
   ActivityIndicator,
   Alert,
   Platform,
@@ -14,24 +13,42 @@ import { router, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { Colors } from "@/constants/colors";
-import { useApp } from "@/context/AppContext";
+import { useApp, SavedCard } from "@/context/AppContext";
 import * as Haptics from "expo-haptics";
+
+const BRAND_LABEL_MAP: Record<string, string> = {
+  visa: "Visa",
+  mastercard: "Mastercard",
+  amex: "Amex",
+  "american express": "Amex",
+  discover: "Discover",
+  diners: "Diners",
+  jcb: "JCB",
+  unionpay: "UnionPay",
+  unknown: "Card",
+};
+function brandLabel(brand: string) {
+  return BRAND_LABEL_MAP[String(brand).toLowerCase()] || "Card";
+}
 
 export default function CheckoutScreen() {
   const { giftId } = useLocalSearchParams<{ giftId: string }>();
   const insets = useSafeAreaInsets();
-  const { apiGet, apiPost, clearCart, defaultCard } = useApp();
+  const { apiGet, apiPost, clearCart, savedCards, defaultCard, refreshSavedCards } = useApp();
   const [gift, setGift] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [paying, setPaying] = useState(false);
-  const [cardNumber, setCardNumber] = useState(
-    defaultCard ? `•••• •••• •••• ${defaultCard.last4}` : ""
-  );
-  const [expiry, setExpiry] = useState(defaultCard?.expiry || "");
-  const [cvv, setCvv] = useState("");
-  const [cardName, setCardName] = useState(defaultCard?.name || "");
-  const [usingSavedCard, setUsingSavedCard] = useState(!!defaultCard);
+  const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
+  const [showPicker, setShowPicker] = useState(false);
   const [ctaHeight, setCtaHeight] = useState(0);
+
+  useEffect(() => {
+    refreshSavedCards();
+  }, [refreshSavedCards]);
+
+  useEffect(() => {
+    if (!selectedCardId && defaultCard) setSelectedCardId(defaultCard.id);
+  }, [defaultCard, selectedCardId]);
 
   useEffect(() => {
     if (giftId) {
@@ -42,31 +59,21 @@ export default function CheckoutScreen() {
     }
   }, [giftId]);
 
-  const formatCard = (text: string) => {
-    const clean = text.replace(/\D/g, "").slice(0, 16);
-    return clean.replace(/(.{4})/g, "$1 ").trim();
-  };
-
-  const formatExpiry = (text: string) => {
-    const clean = text.replace(/\D/g, "").slice(0, 4);
-    if (clean.length >= 2) return `${clean.slice(0, 2)}/${clean.slice(2)}`;
-    return clean;
-  };
+  const selectedCard: SavedCard | null =
+    savedCards.find((c) => c.id === selectedCardId) || defaultCard || null;
 
   const handlePay = async () => {
-    if (!cardNumber || !expiry || !cvv || !cardName) {
-      Alert.alert("Missing info", "Please fill in all card details");
+    if (!selectedCard) {
+      Alert.alert("Add a card", "Please add a payment method to continue.", [
+        { text: "Cancel", style: "cancel" },
+        { text: "Add card", onPress: () => router.push("/payment-methods") },
+      ]);
       return;
     }
-
     setPaying(true);
     try {
-      const last4 = usingSavedCard && defaultCard
-        ? defaultCard.last4
-        : cardNumber.replace(/\D/g, "").slice(-4);
       await apiPost(`/payments/gift/${giftId}`, {
-        paymentMethod: "card",
-        cardLast4: last4,
+        paymentMethodId: selectedCard.id,
       });
 
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
@@ -91,6 +98,7 @@ export default function CheckoutScreen() {
   }
 
   const total = gift?.totalAmount || 0;
+  const hasCards = savedCards.length > 0;
 
   return (
     <View style={styles.container}>
@@ -132,115 +140,78 @@ export default function CheckoutScreen() {
           </View>
         )}
 
-        {/* Payment form */}
+        {/* Payment method */}
         <View style={styles.section}>
           <View style={styles.payHeaderRow}>
-            <Text style={styles.sectionTitle}>Payment Details</Text>
-            {usingSavedCard && defaultCard ? (
-              <TouchableOpacity
-                onPress={() => {
-                  setUsingSavedCard(false);
-                  setCardNumber("");
-                  setExpiry("");
-                  setCardName("");
-                }}
-                hitSlop={10}
-              >
-                <Text style={styles.changeLink}>Use different card</Text>
+            <Text style={styles.sectionTitle}>Payment Method</Text>
+            {hasCards && (
+              <TouchableOpacity onPress={() => setShowPicker((v) => !v)} hitSlop={10}>
+                <Text style={styles.changeLink}>{showPicker ? "Done" : "Change"}</Text>
               </TouchableOpacity>
-            ) : defaultCard ? (
-              <TouchableOpacity
-                onPress={() => {
-                  setUsingSavedCard(true);
-                  setCardNumber(`•••• •••• •••• ${defaultCard.last4}`);
-                  setExpiry(defaultCard.expiry);
-                  setCardName(defaultCard.name);
-                }}
-                hitSlop={10}
-              >
-                <Text style={styles.changeLink}>Use saved card</Text>
-              </TouchableOpacity>
-            ) : null}
+            )}
           </View>
-          {usingSavedCard && defaultCard && (
-            <View style={styles.savedBanner}>
-              <Ionicons name="card" size={16} color={Colors.primary} />
-              <Text style={styles.savedBannerText}>
-                Using saved card ending in {defaultCard.last4}. Enter CVV to confirm.
-              </Text>
+
+          {!hasCards ? (
+            <TouchableOpacity
+              style={styles.addCardBtn}
+              onPress={() => router.push("/payment-methods")}
+              activeOpacity={0.85}
+            >
+              <Ionicons name="add-circle-outline" size={20} color={Colors.primary} />
+              <Text style={styles.addCardBtnText}>Add a payment method</Text>
+            </TouchableOpacity>
+          ) : showPicker ? (
+            <View style={{ gap: 10 }}>
+              {savedCards.map((card) => {
+                const selected = selectedCard?.id === card.id;
+                return (
+                  <TouchableOpacity
+                    key={card.id}
+                    onPress={() => { setSelectedCardId(card.id); setShowPicker(false); }}
+                    style={[styles.cardOption, selected && styles.cardOptionSelected]}
+                    activeOpacity={0.85}
+                  >
+                    <Ionicons name="card" size={20} color={selected ? Colors.primary : Colors.light.textMuted} />
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.cardOptionTitle}>
+                        {brandLabel(card.brand)} •••• {card.last4}
+                      </Text>
+                      <Text style={styles.cardOptionMeta}>Exp {card.expiry}</Text>
+                    </View>
+                    {selected && <Ionicons name="checkmark-circle" size={20} color={Colors.primary} />}
+                  </TouchableOpacity>
+                );
+              })}
+              <TouchableOpacity
+                style={styles.addCardBtn}
+                onPress={() => router.push("/payment-methods")}
+                activeOpacity={0.85}
+              >
+                <Ionicons name="add-circle-outline" size={20} color={Colors.primary} />
+                <Text style={styles.addCardBtnText}>Add new card</Text>
+              </TouchableOpacity>
+            </View>
+          ) : (
+            <View style={styles.savedCard}>
+              <View style={styles.savedCardThumb}>
+                <Ionicons name="card" size={22} color="#fff" />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.savedCardTitle}>
+                  {selectedCard ? `${brandLabel(selectedCard.brand)} •••• ${selectedCard.last4}` : "No card selected"}
+                </Text>
+                {selectedCard && (
+                  <Text style={styles.savedCardMeta}>Exp {selectedCard.expiry}</Text>
+                )}
+              </View>
             </View>
           )}
-          <View style={styles.cardForm}>
-            <View style={styles.inputGroup}>
-              <Text style={styles.inputLabel}>Card Number</Text>
-              <View style={styles.inputRow}>
-                <Ionicons name="card-outline" size={18} color={Colors.light.textMuted} />
-                <TextInput
-                  style={styles.cardInput}
-                  value={cardNumber}
-                  onChangeText={(t) => {
-                    if (usingSavedCard) {
-                      setUsingSavedCard(false);
-                      setCardNumber(formatCard(t.replace(/[•\s]/g, "")));
-                      setExpiry("");
-                      setCardName("");
-                    } else {
-                      setCardNumber(formatCard(t));
-                    }
-                  }}
-                  placeholder="1234 5678 9012 3456"
-                  placeholderTextColor={Colors.light.textMuted}
-                  keyboardType={usingSavedCard ? "default" : "number-pad"}
-                  maxLength={19}
-                  editable={!usingSavedCard}
-                />
-              </View>
-            </View>
-
-            <View style={styles.row}>
-              <View style={[styles.inputGroup, { flex: 1 }]}>
-                <Text style={styles.inputLabel}>Expiry</Text>
-                <TextInput
-                  style={styles.smallInput}
-                  value={expiry}
-                  onChangeText={(t) => setExpiry(formatExpiry(t))}
-                  placeholder="MM/YY"
-                  placeholderTextColor={Colors.light.textMuted}
-                  keyboardType="number-pad"
-                  maxLength={5}
-                />
-              </View>
-              <View style={[styles.inputGroup, { flex: 1 }]}>
-                <Text style={styles.inputLabel}>CVV</Text>
-                <TextInput
-                  style={styles.smallInput}
-                  value={cvv}
-                  onChangeText={(t) => setCvv(t.replace(/\D/g, "").slice(0, 4))}
-                  placeholder="123"
-                  placeholderTextColor={Colors.light.textMuted}
-                  keyboardType="number-pad"
-                  maxLength={4}
-                  secureTextEntry
-                />
-              </View>
-            </View>
-
-            <View style={styles.inputGroup}>
-              <Text style={styles.inputLabel}>Name on Card</Text>
-              <TextInput
-                style={styles.smallInput}
-                value={cardName}
-                onChangeText={setCardName}
-                placeholder="John Smith"
-                placeholderTextColor={Colors.light.textMuted}
-                autoCapitalize="words"
-              />
-            </View>
-          </View>
 
           <View style={styles.secureNote}>
             <Ionicons name="shield-checkmark-outline" size={16} color={Colors.success} />
-            <Text style={styles.secureNoteText}>Payments are processed securely via Stripe</Text>
+            <Text style={styles.secureNoteText}>
+              Cards are vaulted with Stripe. Payments are charged via Stripe on confirmation.
+            </Text>
           </View>
         </View>
 
@@ -252,13 +223,20 @@ export default function CheckoutScreen() {
         onLayout={(e) => setCtaHeight(e.nativeEvent.layout.height)}
         style={[styles.cta, { paddingBottom: insets.bottom + (Platform.OS === "web" ? 34 : 16) }]}
       >
-        <TouchableOpacity style={styles.payBtn} onPress={handlePay} disabled={paying} activeOpacity={0.9}>
+        <TouchableOpacity
+          style={[styles.payBtn, (!selectedCard || paying) && styles.payBtnDisabled]}
+          onPress={handlePay}
+          disabled={paying || !selectedCard}
+          activeOpacity={0.9}
+        >
           {paying ? (
             <ActivityIndicator color="#fff" />
           ) : (
             <>
               <Ionicons name="shield-checkmark" size={20} color="#fff" />
-              <Text style={styles.payBtnText}>Pay ${total.toFixed(2)} & Send Gift</Text>
+              <Text style={styles.payBtnText}>
+                {selectedCard ? `Pay $${total.toFixed(2)} & Send Gift` : "Add a card to pay"}
+              </Text>
             </>
           )}
         </TouchableOpacity>
@@ -304,10 +282,7 @@ const styles = StyleSheet.create({
     borderColor: Colors.light.border,
     gap: 10,
   },
-  summaryRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-  },
+  summaryRow: { flexDirection: "row", justifyContent: "space-between" },
   summaryLabel: { fontSize: 14, fontFamily: "Inter_400Regular", color: Colors.light.textSecondary },
   summaryValue: { fontSize: 14, fontFamily: "Inter_600SemiBold", color: Colors.light.text },
   totalRow: {
@@ -330,64 +305,52 @@ const styles = StyleSheet.create({
     color: Colors.primary,
     marginBottom: 14,
   },
-  savedBanner: {
+  savedCard: {
     flexDirection: "row",
     alignItems: "center",
+    gap: 12,
+    backgroundColor: Colors.light.card,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: Colors.light.border,
+    padding: 14,
+  },
+  savedCardThumb: {
+    width: 44,
+    height: 44,
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: Colors.primary,
+  },
+  savedCardTitle: { fontSize: 15, fontFamily: "Inter_700Bold", color: Colors.light.text },
+  savedCardMeta: { fontSize: 13, fontFamily: "Inter_400Regular", color: Colors.light.textMuted, marginTop: 2 },
+  cardOption: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    backgroundColor: Colors.light.card,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: Colors.light.border,
+    padding: 14,
+  },
+  cardOptionSelected: { borderColor: Colors.primary, borderWidth: 2 },
+  cardOptionTitle: { fontSize: 15, fontFamily: "Inter_600SemiBold", color: Colors.light.text },
+  cardOptionMeta: { fontSize: 12, fontFamily: "Inter_400Regular", color: Colors.light.textMuted, marginTop: 2 },
+  addCardBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
     gap: 8,
+    paddingVertical: 14,
+    borderRadius: 14,
+    borderWidth: 1.5,
+    borderColor: Colors.primary,
+    borderStyle: "dashed",
     backgroundColor: Colors.light.surface,
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    marginBottom: 12,
-    borderWidth: 1,
-    borderColor: Colors.light.border,
   },
-  savedBannerText: {
-    flex: 1,
-    fontSize: 13,
-    fontFamily: "Inter_500Medium",
-    color: Colors.light.textSecondary,
-  },
-  cardForm: { gap: 14 },
-  inputGroup: {},
-  inputLabel: {
-    fontSize: 12,
-    fontFamily: "Inter_600SemiBold",
-    color: Colors.light.textMuted,
-    letterSpacing: 0.5,
-    textTransform: "uppercase",
-    marginBottom: 8,
-  },
-  inputRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: Colors.light.card,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: Colors.light.border,
-    paddingHorizontal: 16,
-    height: 52,
-    gap: 10,
-  },
-  cardInput: {
-    flex: 1,
-    fontSize: 17,
-    fontFamily: "Inter_500Medium",
-    color: Colors.light.text,
-    letterSpacing: 1,
-  },
-  row: { flexDirection: "row", gap: 12 },
-  smallInput: {
-    backgroundColor: Colors.light.card,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: Colors.light.border,
-    paddingHorizontal: 16,
-    height: 52,
-    fontSize: 17,
-    fontFamily: "Inter_500Medium",
-    color: Colors.light.text,
-  },
+  addCardBtnText: { fontSize: 15, fontFamily: "Inter_700Bold", color: Colors.primary },
   secureNote: {
     flexDirection: "row",
     alignItems: "center",
@@ -395,6 +358,7 @@ const styles = StyleSheet.create({
     marginTop: 16,
   },
   secureNoteText: {
+    flex: 1,
     fontSize: 13,
     fontFamily: "Inter_400Regular",
     color: Colors.light.textSecondary,
@@ -424,5 +388,6 @@ const styles = StyleSheet.create({
     shadowRadius: 12,
     elevation: 6,
   },
+  payBtnDisabled: { opacity: 0.6 },
   payBtnText: { fontSize: 17, fontFamily: "Inter_700Bold", color: "#fff" },
 });
