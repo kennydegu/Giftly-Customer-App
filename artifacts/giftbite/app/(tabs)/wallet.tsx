@@ -13,7 +13,7 @@ import {
 } from "react-native";
 import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useBottomTabBarHeight } from "@react-navigation/bottom-tabs";
+import { useTabBarHeight } from "@/hooks/useTabBarHeight";
 import { Ionicons } from "@expo/vector-icons";
 import { useQuery } from "@tanstack/react-query";
 import QRCode from "react-native-qrcode-svg";
@@ -293,7 +293,7 @@ function QrModal({ gift, onClose }: { gift: Gift | null; onClose: () => void }) 
 
 export default function WalletScreen() {
   const insets = useSafeAreaInsets();
-  const tabBarHeight = useBottomTabBarHeight();
+  const tabBarHeight = useTabBarHeight();
   const { apiGet, user } = useApp();
   const [activeGift, setActiveGift] = useState<Gift | null>(null);
   const [tab, setTab] = useState<"active" | "history">("active");
