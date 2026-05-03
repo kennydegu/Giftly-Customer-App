@@ -627,6 +627,7 @@ async function formatGiftAdmin(g: typeof giftsTable.$inferSelect) {
     createdAt: g.createdAt.toISOString(),
     expiresAt: g.expirationDate?.toISOString(),
     redeemedAt: g.redeemedAt?.toISOString(),
+    scheduledFor: g.scheduledFor?.toISOString(),
   };
 }
 

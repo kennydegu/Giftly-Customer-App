@@ -18,10 +18,16 @@ export const giftsTable = pgTable("gifts", {
   feeAmount: numeric("fee_amount", { precision: 10, scale: 2 }).notNull(),
   feePercent: numeric("fee_percent", { precision: 5, scale: 2 }).notNull(),
   totalAmount: numeric("total_amount", { precision: 10, scale: 2 }).notNull(),
+  // status values: "scheduled" | "pending" | "paid" | "redeemed" | "expired" | "refunded".
+  // "scheduled" gifts are charged at purchase but held until `scheduledFor`,
+  // when a daily worker fires the SMS/push and transitions them to "paid".
   status: text("status").notNull().default("pending"),
   qrCode: text("qr_code"),
   redemptionCode: text("redemption_code"),
   stripePaymentIntentId: text("stripe_payment_intent_id"),
+  // When set, the gift is held in `scheduled` status until this date, then
+  // notifications fire and it becomes `paid`. Used for birthday delivery.
+  scheduledFor: timestamp("scheduled_for"),
   expirationDate: timestamp("expiration_date"),
   redeemedAt: timestamp("redeemed_at"),
   redeemedBy: text("redeemed_by"),

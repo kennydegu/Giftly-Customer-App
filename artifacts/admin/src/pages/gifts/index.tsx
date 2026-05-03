@@ -10,12 +10,20 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
 
 const STATUS_COLORS: Record<string, string> = {
+  scheduled: "bg-purple-100 text-purple-800 border-purple-200",
   pending: "bg-yellow-100 text-yellow-800 border-yellow-200",
   paid: "bg-blue-100 text-blue-800 border-blue-200",
   redeemed: "bg-green-100 text-green-800 border-green-200",
   expired: "bg-gray-100 text-gray-800 border-gray-200",
   refunded: "bg-red-100 text-red-800 border-red-200",
 };
+
+function formatScheduledLabel(iso?: string | null): string | null {
+  if (!iso) return null;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  return format(d, "MMM d");
+}
 
 export default function Gifts() {
   const [statusFilter, setStatusFilter] = useState("");
@@ -53,6 +61,7 @@ export default function Gifts() {
             className="p-2.5 rounded-xl border border-border/50 bg-white text-sm outline-none focus:ring-2 focus:ring-primary min-w-[150px]"
           >
             <option value="">All Statuses</option>
+            <option value="scheduled">Scheduled</option>
             <option value="paid">Paid (Unredeemed)</option>
             <option value="redeemed">Redeemed</option>
             <option value="expired">Expired</option>
@@ -99,7 +108,9 @@ export default function Gifts() {
                     </TableCell>
                     <TableCell>
                       <Badge className={`${STATUS_COLORS[gift.status] || STATUS_COLORS.pending} uppercase text-[10px] tracking-wider font-bold`}>
-                        {gift.status}
+                        {gift.status === "scheduled" && (gift as any).scheduledFor
+                          ? `Scheduled · ${formatScheduledLabel((gift as any).scheduledFor)}`
+                          : gift.status}
                       </Badge>
                     </TableCell>
                     <TableCell className="text-right">

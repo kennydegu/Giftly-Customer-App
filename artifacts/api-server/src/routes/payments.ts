@@ -188,10 +188,15 @@ router.post("/payments/gift/:giftId", requireAuth, async (req, res) => {
       return;
     }
 
-    if (gift.status !== "pending") {
+    // Allow charging both `pending` (immediate) and `scheduled` (birthday-
+    // delivery) gifts. A scheduled gift gets charged now but stays in
+    // `scheduled` status — the daily worker flips it to `paid` and fires
+    // the SMS/push on the delivery date.
+    if (gift.status !== "pending" && gift.status !== "scheduled") {
       res.status(400).json({ error: "Gift already paid or invalid status" });
       return;
     }
+    const wasScheduled = gift.status === "scheduled";
 
     const totalCentsExpected = Math.round(Number(gift.totalAmount) * 100);
 
@@ -241,29 +246,34 @@ router.post("/payments/gift/:giftId", requireAuth, async (req, res) => {
         }
       }
 
+      // Scheduled gifts stay in `scheduled` status after charge; the daily
+      // birthday-delivery worker will flip them to `paid` on the delivery
+      // date and fire notifications then.
       await db.update(giftsTable).set({
-        status: "paid",
+        status: wasScheduled ? "scheduled" : "paid",
         stripePaymentIntentId: walletPaymentIntentId,
       }).where(eq(giftsTable.id, giftId));
 
       const [updated] = await db.select().from(giftsTable).where(eq(giftsTable.id, giftId)).limit(1);
 
-      void (async () => {
-        try {
-          await sendPushToUserIfAllowed(user.id, "push_orderStatus", {
-            title: "Gift sent! 🎁",
-            body: `Your gift is on its way. They're going to love it.`,
-            data: { type: "gift_sent", giftId },
-          });
-          await sendPushToPhoneIfAllowed(updated.recipientPhone, "push_giftReceived", {
-            title: "You've got a gift! 🎁",
-            body: "Someone special sent you something. Tap to unwrap it.",
-            data: { type: "gift_received", giftId },
-          });
-        } catch (e) {
-          req.log.warn({ e }, "post-payment push notifications failed");
-        }
-      })();
+      if (!wasScheduled) {
+        void (async () => {
+          try {
+            await sendPushToUserIfAllowed(user.id, "push_orderStatus", {
+              title: "Gift sent! 🎁",
+              body: `Your gift is on its way. They're going to love it.`,
+              data: { type: "gift_sent", giftId },
+            });
+            await sendPushToPhoneIfAllowed(updated.recipientPhone, "push_giftReceived", {
+              title: "You've got a gift! 🎁",
+              body: "Someone special sent you something. Tap to unwrap it.",
+              data: { type: "gift_received", giftId },
+            });
+          } catch (e) {
+            req.log.warn({ e }, "post-payment push notifications failed");
+          }
+        })();
+      }
 
       res.json({
         success: true,
@@ -344,29 +354,32 @@ router.post("/payments/gift/:giftId", requireAuth, async (req, res) => {
     }
 
     await db.update(giftsTable).set({
-      status: "paid",
+      status: wasScheduled ? "scheduled" : "paid",
       stripePaymentIntentId: paymentIntentId,
     }).where(eq(giftsTable.id, giftId));
 
     const [updated] = await db.select().from(giftsTable).where(eq(giftsTable.id, giftId)).limit(1);
 
-    // Fire-and-forget push notifications now that the gift is paid.
-    void (async () => {
-      try {
-        await sendPushToUserIfAllowed(user.id, "push_orderStatus", {
-          title: "Gift sent! 🎁",
-          body: `Your gift is on its way. They're going to love it.`,
-          data: { type: "gift_sent", giftId },
-        });
-        await sendPushToPhoneIfAllowed(updated.recipientPhone, "push_giftReceived", {
-          title: "You've got a gift! 🎁",
-          body: "Someone special sent you something. Tap to unwrap it.",
-          data: { type: "gift_received", giftId },
-        });
-      } catch (e) {
-        req.log.warn({ e }, "post-payment push notifications failed");
-      }
-    })();
+    // Fire-and-forget push notifications now that the gift is paid — but
+    // suppress for scheduled gifts; the birthday worker fires those.
+    if (!wasScheduled) {
+      void (async () => {
+        try {
+          await sendPushToUserIfAllowed(user.id, "push_orderStatus", {
+            title: "Gift sent! 🎁",
+            body: `Your gift is on its way. They're going to love it.`,
+            data: { type: "gift_sent", giftId },
+          });
+          await sendPushToPhoneIfAllowed(updated.recipientPhone, "push_giftReceived", {
+            title: "You've got a gift! 🎁",
+            body: "Someone special sent you something. Tap to unwrap it.",
+            data: { type: "gift_received", giftId },
+          });
+        } catch (e) {
+          req.log.warn({ e }, "post-payment push notifications failed");
+        }
+      })();
+    }
 
     res.json({
       success: true,

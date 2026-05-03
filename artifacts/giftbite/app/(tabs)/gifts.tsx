@@ -19,6 +19,7 @@ import { useApp } from "@/context/AppContext";
 import * as Haptics from "expo-haptics";
 
 const STATUS_COLORS: Record<string, string> = {
+  scheduled: Colors.primary,
   pending: Colors.warning,
   paid: Colors.accent,
   redeemed: Colors.success,
@@ -27,6 +28,7 @@ const STATUS_COLORS: Record<string, string> = {
 };
 
 const STATUS_LABELS: Record<string, string> = {
+  scheduled: "Scheduled",
   pending: "Pending",
   paid: "Ready to Redeem",
   redeemed: "Redeemed",
@@ -43,13 +45,24 @@ interface Gift {
   totalAmount: number;
   status: string;
   createdAt: string;
+  scheduledFor?: string;
   recipientPhone?: string;
   senderName?: string;
 }
 
+function formatScheduledLabel(iso?: string): string | null {
+  if (!iso) return null;
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return null;
+  return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+}
+
 function GiftCard({ gift, type }: { gift: Gift; type: "sent" | "received" }) {
   const statusColor = STATUS_COLORS[gift.status] || Colors.light.textMuted;
-  const statusLabel = STATUS_LABELS[gift.status] || gift.status;
+  const baseLabel = STATUS_LABELS[gift.status] || gift.status;
+  const scheduledLabel =
+    gift.status === "scheduled" ? formatScheduledLabel(gift.scheduledFor) : null;
+  const statusLabel = scheduledLabel ? `${baseLabel} · ${scheduledLabel}` : baseLabel;
 
   return (
     <TouchableOpacity

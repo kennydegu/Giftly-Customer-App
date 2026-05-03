@@ -1,5 +1,6 @@
 import app from "./app";
 import { logger } from "./lib/logger";
+import { startBirthdayDeliveryScheduler } from "./lib/birthday-delivery";
 
 const rawPort = process.env["PORT"];
 
@@ -22,4 +23,7 @@ app.listen(port, (err) => {
   }
 
   logger.info({ port }, "Server listening");
+  // Start the daily birthday-scheduled gift delivery worker once the HTTP
+  // server is up. The scheduler is idempotent and self-unrefs.
+  startBirthdayDeliveryScheduler();
 });

@@ -104,10 +104,11 @@ export interface Gift {
   subtotal: number;
   feeAmount: number;
   totalAmount: number;
-  status: "pending" | "paid" | "redeemed" | "expired" | "refunded";
+  status: "scheduled" | "pending" | "paid" | "redeemed" | "expired" | "refunded";
   occasion: string;
   message: string;
   createdAt: string;
   expiresAt: string;
   redeemedAt: string | null;
+  scheduledFor?: string | null;
 }

@@ -59,6 +59,7 @@ function formatGift(
     status: g.status,
     qrCode: g.qrCode,
     redemptionCode: g.redemptionCode,
+    scheduledFor: g.scheduledFor?.toISOString(),
     expirationDate: g.expirationDate?.toISOString(),
     redeemedAt: g.redeemedAt?.toISOString(),
     createdAt: g.createdAt.toISOString(),
@@ -127,6 +128,10 @@ router.post("/gifts", requireAuth, async (req, res) => {
     const user = (req as any).user;
     const {
       recipientPhone, recipientName, restaurantId, items, message, occasion, paymentIntentId,
+      // Birthday-scheduled delivery: ISO date string for the future delivery date.
+      // When provided, the gift is charged immediately but held in `scheduled` status
+      // until a daily worker fires notifications on/after this date.
+      scheduledFor,
       // Tab-cover fields
       giftType, checkNumber, tabItems, tabSubtotal,
     } = req.body;
@@ -199,9 +204,32 @@ router.post("/gifts", requireAuth, async (req, res) => {
     const giftId = generateId();
     const redemptionCode = generateRedemptionCode();
     const qrCode = generateQrCode(giftId, QR_SECRET);
-    const expirationDate = new Date(Date.now() + 90 * 24 * 60 * 60 * 1000);
 
-    const initialStatus = paymentIntentId ? "paid" : "pending";
+    // Validate optional birthday-scheduled delivery date. Must be a future date
+    // (today or later); past dates fall through to immediate delivery.
+    let scheduledForDate: Date | null = null;
+    if (scheduledFor) {
+      const parsed = new Date(scheduledFor);
+      if (!Number.isNaN(parsed.getTime())) {
+        const startOfToday = new Date();
+        startOfToday.setHours(0, 0, 0, 0);
+        if (parsed.getTime() >= startOfToday.getTime()) {
+          scheduledForDate = parsed;
+        }
+      }
+    }
+
+    // Expiration counts from the delivery date — 90 days from when the gift
+    // is actually surfaced to the recipient — so birthday gifts aren't eaten
+    // by the clock while they wait to be delivered.
+    const expirationBase = scheduledForDate ?? new Date();
+    const expirationDate = new Date(expirationBase.getTime() + 90 * 24 * 60 * 60 * 1000);
+
+    const initialStatus = scheduledForDate
+      ? "scheduled"
+      : paymentIntentId
+        ? "paid"
+        : "pending";
 
     await db.insert(giftsTable).values({
       id: giftId,
@@ -220,15 +248,16 @@ router.post("/gifts", requireAuth, async (req, res) => {
       qrCode,
       redemptionCode,
       stripePaymentIntentId: paymentIntentId,
+      scheduledFor: scheduledForDate,
       expirationDate,
       giftType: isTab ? "tab" : "menu",
       checkNumber: isTab ? (checkNumber || undefined) : undefined,
     });
 
-    // Send SMS to recipient. Both gift types send the same friendly download
-    // prompt so non-app recipients always get a clear way to claim their gift.
-    // Failures are logged but never block the gift creation response.
-    {
+    // Send the recipient SMS now — UNLESS the gift is scheduled for a future
+    // delivery date. Scheduled gifts are silent until the daily birthday-
+    // delivery worker fires the SMS/push on the delivery date.
+    if (initialStatus !== "scheduled") {
       const downloadUrl = process.env.GIFTLY_DOWNLOAD_URL || "https://giftly.app/download";
       const giftLink = `https://giftly.app/gift/${giftId}`;
       const senderName = user.name || "Someone";

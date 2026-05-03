@@ -90,12 +90,40 @@ export default function GiftBuilderScreen() {
   const [ctaHeight, setCtaHeight] = useState(0);
   const [recommendation, setRecommendation] = useState<RecommendationResult | null>(null);
   const [recommendationDismissed, setRecommendationDismissed] = useState(false);
+  // Birthday-scheduled delivery: when toggled on, the gift is held until the
+  // recipient's next birthday and notifications fire that morning.
+  const [scheduleForBirthday, setScheduleForBirthday] = useState(false);
 
   React.useEffect(() => {
     if (cartRestaurantId) {
       apiGet(`/restaurants/${cartRestaurantId}`).then((d) => setRestaurantData(d));
     }
   }, [cartRestaurantId]);
+
+  // Reset the birthday-delivery toggle whenever the recipient changes — it
+  // shouldn't persist when the sender picks someone new.
+  useEffect(() => {
+    setScheduleForBirthday(false);
+  }, [recipientPhone]);
+
+  // Compute the next occurrence of a recipient's MM-DD birthday (today or
+  // later). Returns null when the profile doesn't expose a birthday.
+  const nextBirthday = React.useMemo<Date | null>(() => {
+    const mmdd = recipientProfile?.birthday;
+    if (!mmdd || !/^\d{2}-\d{2}$/.test(mmdd)) return null;
+    const [m, d] = mmdd.split("-").map((s) => Number(s));
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const candidate = new Date(today.getFullYear(), m - 1, d);
+    if (candidate.getTime() < today.getTime()) {
+      candidate.setFullYear(candidate.getFullYear() + 1);
+    }
+    return candidate;
+  }, [recipientProfile?.birthday]);
+
+  const birthdayLabel = nextBirthday
+    ? nextBirthday.toLocaleDateString("en-US", { month: "long", day: "numeric" })
+    : null;
 
   // Debounced public-profile + recommendation lookup as the sender types the
   // recipient's phone. Both fire from the same debounce cycle so the card and
@@ -180,6 +208,7 @@ export default function GiftBuilderScreen() {
 
     setLoading(true);
     try {
+      const useScheduled = scheduleForBirthday && nextBirthday;
       const giftData = {
         restaurantId: cartRestaurantId,
         recipientPhone: getE164(),
@@ -187,11 +216,18 @@ export default function GiftBuilderScreen() {
         message: message || undefined,
         occasion: occasion || undefined,
         items: cart.map((i) => ({ menuItemId: i.menuItemId, quantity: i.quantity })),
+        scheduledFor: useScheduled ? nextBirthday!.toISOString() : undefined,
       };
 
       const result = await apiPost("/gifts", giftData);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      router.replace({ pathname: "/checkout", params: { giftId: result.gift?.id } });
+      router.replace({
+        pathname: "/checkout",
+        params: {
+          giftId: result.gift?.id,
+          scheduledFor: useScheduled ? nextBirthday!.toISOString() : undefined,
+        },
+      });
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Failed to create gift";
       Alert.alert("Error", msg);
@@ -484,6 +520,41 @@ export default function GiftBuilderScreen() {
             </View>
           )}
 
+          {/* Birthday-scheduled delivery toggle. Only shown when the recipient
+              has shared their birthday on their public profile. */}
+          {nextBirthday && birthdayLabel && (
+            <TouchableOpacity
+              style={[styles.birthdayCard, scheduleForBirthday && styles.birthdayCardActive]}
+              onPress={() => {
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                setScheduleForBirthday((v) => !v);
+              }}
+              activeOpacity={0.85}
+            >
+              <View style={styles.birthdayIconWrap}>
+                <Ionicons name="gift" size={18} color={Colors.primary} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.birthdayTitle}>Deliver on their birthday</Text>
+                <Text style={styles.birthdaySub}>
+                  {scheduleForBirthday
+                    ? `Held until ${birthdayLabel} — they'll be notified that morning`
+                    : `Their birthday is ${birthdayLabel}`}
+                </Text>
+              </View>
+              <View
+                style={[styles.birthdayToggle, scheduleForBirthday && styles.birthdayToggleOn]}
+              >
+                <View
+                  style={[
+                    styles.birthdayKnob,
+                    scheduleForBirthday && styles.birthdayKnobOn,
+                  ]}
+                />
+              </View>
+            </TouchableOpacity>
+          )}
+
           <View style={styles.inputGroup}>
             <Text style={styles.inputLabel}>Recipient's Name (optional)</Text>
             <TextInput
@@ -672,6 +743,60 @@ export default function GiftBuilderScreen() {
 }
 
 const styles = StyleSheet.create({
+  birthdayCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    padding: 14,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: Colors.light.border,
+    backgroundColor: Colors.light.card,
+    marginTop: 14,
+  },
+  birthdayCardActive: {
+    borderColor: Colors.primary,
+    backgroundColor: Colors.primary + "10",
+  },
+  birthdayIconWrap: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: Colors.primary + "1A",
+  },
+  birthdayTitle: {
+    fontSize: 15,
+    fontFamily: "Inter_700Bold",
+    color: Colors.light.text,
+  },
+  birthdaySub: {
+    fontSize: 13,
+    fontFamily: "Inter_400Regular",
+    color: Colors.light.textMuted,
+    marginTop: 2,
+  },
+  birthdayToggle: {
+    width: 44,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: Colors.light.border,
+    padding: 3,
+    justifyContent: "center",
+  },
+  birthdayToggleOn: {
+    backgroundColor: Colors.primary,
+  },
+  birthdayKnob: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: "#fff",
+  },
+  birthdayKnobOn: {
+    transform: [{ translateX: 18 }],
+  },
   container: { flex: 1, backgroundColor: Colors.light.background },
   header: {
     flexDirection: "row",

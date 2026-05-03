@@ -223,6 +223,19 @@ export default function CheckoutScreen() {
                   <Text style={styles.summaryValue}>{gift.occasion}</Text>
                 </View>
               )}
+              {gift.scheduledFor ? (
+                <View style={styles.summaryRow}>
+                  <Text style={styles.summaryLabel}>Delivery</Text>
+                  <Text style={[styles.summaryValue, { color: Colors.primary }]}>
+                    Scheduled for {new Date(gift.scheduledFor).toLocaleDateString("en-US", { month: "long", day: "numeric" })}
+                  </Text>
+                </View>
+              ) : (
+                <View style={styles.summaryRow}>
+                  <Text style={styles.summaryLabel}>Delivery</Text>
+                  <Text style={styles.summaryValue}>Sending now</Text>
+                </View>
+              )}
               <View style={[styles.summaryRow, styles.totalRow]}>
                 <Text style={styles.totalLabel}>Total</Text>
                 <Text style={styles.totalValue}>${total.toFixed(2)}</Text>

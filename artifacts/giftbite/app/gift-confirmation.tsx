@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   View,
   Text,
@@ -13,12 +13,26 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { Colors } from "@/constants/colors";
 import * as Haptics from "expo-haptics";
+import { useApp } from "@/context/AppContext";
 
 export default function GiftConfirmationScreen() {
   const { giftId } = useLocalSearchParams<{ giftId: string }>();
   const insets = useSafeAreaInsets();
+  const { apiGet } = useApp();
+  const [scheduledFor, setScheduledFor] = useState<string | null>(null);
   const scaleAnim = useRef(new Animated.Value(0)).current;
   const opacityAnim = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    if (!giftId) return;
+    apiGet(`/gifts/${giftId}`)
+      .then((d) => setScheduledFor(d?.gift?.scheduledFor || null))
+      .catch(() => {});
+  }, [giftId]);
+
+  const scheduledLabel = scheduledFor
+    ? new Date(scheduledFor).toLocaleDateString("en-US", { month: "long", day: "numeric" })
+    : null;
 
   useEffect(() => {
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
@@ -62,18 +76,30 @@ export default function GiftConfirmationScreen() {
           </Animated.View>
 
           <Animated.View style={{ opacity: opacityAnim, alignItems: "center" }}>
-            <Text style={styles.title}>Gift Sent!</Text>
+            <Text style={styles.title}>
+              {scheduledLabel ? "Gift Scheduled!" : "Gift Sent!"}
+            </Text>
             <Text style={styles.subtitle}>
-              Your food gift is on its way. We've sent an SMS to your recipient with a link to reveal their gift.
+              {scheduledLabel
+                ? `Scheduled for ${scheduledLabel}. We'll text them on the morning of their birthday with a link to reveal their gift.`
+                : "Your food gift is on its way. We've sent an SMS to your recipient with a link to reveal their gift."}
             </Text>
 
             <View style={styles.steps}>
-              {[
-                { icon: "phone-portrait-outline", text: "They get an SMS notification" },
-                { icon: "gift-outline", text: "They open the link to reveal their gift" },
-                { icon: "qr-code-outline", text: "They show the QR code at the restaurant" },
-                { icon: "checkmark-circle-outline", text: "Staff validates and they enjoy the meal" },
-              ].map((step, i) => (
+              {(scheduledLabel
+                ? [
+                    { icon: "calendar-outline", text: `Held until ${scheduledLabel}` },
+                    { icon: "phone-portrait-outline", text: "They get an SMS that morning" },
+                    { icon: "gift-outline", text: "They open the link to reveal their gift" },
+                    { icon: "qr-code-outline", text: "They show the QR code at the restaurant" },
+                  ]
+                : [
+                    { icon: "phone-portrait-outline", text: "They get an SMS notification" },
+                    { icon: "gift-outline", text: "They open the link to reveal their gift" },
+                    { icon: "qr-code-outline", text: "They show the QR code at the restaurant" },
+                    { icon: "checkmark-circle-outline", text: "Staff validates and they enjoy the meal" },
+                  ]
+              ).map((step, i) => (
                 <View key={i} style={styles.step}>
                   <View style={styles.stepIcon}>
                     <Ionicons name={step.icon as any} size={18} color={Colors.primary} />
