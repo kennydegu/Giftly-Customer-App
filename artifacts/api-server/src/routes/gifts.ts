@@ -5,11 +5,10 @@ import { eq, or, and } from "drizzle-orm";
 import { requireAuth } from "../lib/auth";
 import crypto from "crypto";
 import {
-  sendPushNotification,
-  getPushTokenForUserId,
-  getPushTokenForPhone,
-} from "../lib/push";
-import { sendSms } from "../lib/sms";
+  sendPushToUserIfAllowed,
+  sendPushToPhoneIfAllowed,
+  sendSmsToPhoneIfAllowed,
+} from "../lib/notification-prefs";
 
 const router = Router();
 
@@ -237,7 +236,12 @@ router.post("/gifts", requireAuth, async (req, res) => {
         ? `is covering your tab at ${restaurant.name}`
         : `sent you a gift at ${restaurant.name}`;
       const smsBody = `${senderName} ${what} on Giftly! Download the app to claim it: ${downloadUrl} (Gift link: ${giftLink})`;
-      void sendSms(recipientPhone, smsBody, req.log).catch((err) => {
+      void sendSmsToPhoneIfAllowed(
+        recipientPhone,
+        "sms_orderConfirmations",
+        smsBody,
+        req.log,
+      ).catch((err) => {
         req.log.error({ err, recipientPhone }, "Gift SMS send threw");
       });
     }
@@ -249,14 +253,12 @@ router.post("/gifts", requireAuth, async (req, res) => {
       const recipientLabel: string = recipientName || "your recipient";
       void (async () => {
         try {
-          const senderToken = await getPushTokenForUserId(user.id);
-          await sendPushNotification(senderToken, {
+          await sendPushToUserIfAllowed(user.id, "push_orderStatus", {
             title: "Gift sent! 🎁",
             body: `Your gift is on its way to ${recipientLabel}. They're going to love it.`,
             data: { type: "gift_sent", giftId },
           });
-          const recipientToken = await getPushTokenForPhone(recipientPhone);
-          await sendPushNotification(recipientToken, {
+          await sendPushToPhoneIfAllowed(recipientPhone, "push_giftReceived", {
             title: "You've got a gift! 🎁",
             body: "Someone special sent you something. Tap to unwrap it.",
             data: { type: "gift_received", giftId },
@@ -423,8 +425,7 @@ router.post("/gifts/redeem", requireAuth, async (req, res) => {
       const who = recipientName || recipientLabel;
       void (async () => {
         try {
-          const senderToken = await getPushTokenForUserId(updated.senderId!);
-          await sendPushNotification(senderToken, {
+          await sendPushToUserIfAllowed(updated.senderId!, "push_orderStatus", {
             title: "Gift redeemed! ✅",
             body: `${who} just used your gift. You made their day!`,
             data: { type: "gift_redeemed", giftId: updated.id },

@@ -11,10 +11,9 @@ import {
   retrievePaymentIntent,
 } from "../lib/stripe";
 import {
-  sendPushNotification,
-  getPushTokenForUserId,
-  getPushTokenForPhone,
-} from "../lib/push";
+  sendPushToUserIfAllowed,
+  sendPushToPhoneIfAllowed,
+} from "../lib/notification-prefs";
 
 const router = Router();
 
@@ -251,14 +250,12 @@ router.post("/payments/gift/:giftId", requireAuth, async (req, res) => {
 
       void (async () => {
         try {
-          const senderToken = await getPushTokenForUserId(user.id);
-          await sendPushNotification(senderToken, {
+          await sendPushToUserIfAllowed(user.id, "push_orderStatus", {
             title: "Gift sent! 🎁",
             body: `Your gift is on its way. They're going to love it.`,
             data: { type: "gift_sent", giftId },
           });
-          const recipientToken = await getPushTokenForPhone(updated.recipientPhone);
-          await sendPushNotification(recipientToken, {
+          await sendPushToPhoneIfAllowed(updated.recipientPhone, "push_giftReceived", {
             title: "You've got a gift! 🎁",
             body: "Someone special sent you something. Tap to unwrap it.",
             data: { type: "gift_received", giftId },
@@ -356,14 +353,12 @@ router.post("/payments/gift/:giftId", requireAuth, async (req, res) => {
     // Fire-and-forget push notifications now that the gift is paid.
     void (async () => {
       try {
-        const senderToken = await getPushTokenForUserId(user.id);
-        await sendPushNotification(senderToken, {
+        await sendPushToUserIfAllowed(user.id, "push_orderStatus", {
           title: "Gift sent! 🎁",
           body: `Your gift is on its way. They're going to love it.`,
           data: { type: "gift_sent", giftId },
         });
-        const recipientToken = await getPushTokenForPhone(updated.recipientPhone);
-        await sendPushNotification(recipientToken, {
+        await sendPushToPhoneIfAllowed(updated.recipientPhone, "push_giftReceived", {
           title: "You've got a gift! 🎁",
           body: "Someone special sent you something. Tap to unwrap it.",
           data: { type: "gift_received", giftId },

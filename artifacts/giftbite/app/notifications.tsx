@@ -17,6 +17,8 @@ import * as Haptics from "expo-haptics";
 import { Colors } from "@/constants/colors";
 import { useApp } from "@/context/AppContext";
 
+type ApiPatchFn = (path: string, body: unknown) => Promise<unknown>;
+
 type IoniconName = React.ComponentProps<typeof Ionicons>["name"];
 
 type PrefKey =
@@ -46,8 +48,60 @@ const DEFAULT_PREFS: Prefs = {
   email_promotions: false,
 };
 
+// Legacy device-only cache. Reads are migrated up to the server on first load
+// after upgrade, after which the local copy is removed. Writes no longer go
+// here — preferences live on the server so they sync across devices.
 const STORAGE_KEY_PREFIX = "giftly_notification_prefs_";
+const MIGRATED_KEY_PREFIX = "giftly_notification_prefs_migrated_";
 const storageKeyForUser = (userId: string) => `${STORAGE_KEY_PREFIX}${userId}`;
+const migratedKeyForUser = (userId: string) => `${MIGRATED_KEY_PREFIX}${userId}`;
+
+function isPrefs(v: unknown): v is Partial<Prefs> {
+  return !!v && typeof v === "object";
+}
+
+async function migrateLocalPrefs(
+  userId: string,
+  apiPatch: ApiPatchFn,
+): Promise<Partial<Prefs> | null> {
+  try {
+    const alreadyMigrated = await AsyncStorage.getItem(migratedKeyForUser(userId));
+    if (alreadyMigrated === "1") return null;
+    const raw = await AsyncStorage.getItem(storageKeyForUser(userId));
+    if (!raw) {
+      // Nothing to migrate; mark done so we don't keep checking.
+      await AsyncStorage.setItem(migratedKeyForUser(userId), "1").catch(() => {});
+      return null;
+    }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      parsed = null;
+    }
+    if (!isPrefs(parsed)) {
+      await AsyncStorage.setItem(migratedKeyForUser(userId), "1").catch(() => {});
+      return null;
+    }
+    // Only forward known boolean keys.
+    const cleaned: Partial<Prefs> = {};
+    for (const k of Object.keys(DEFAULT_PREFS) as PrefKey[]) {
+      const val = (parsed as Partial<Prefs>)[k];
+      if (typeof val === "boolean") cleaned[k] = val;
+    }
+    if (Object.keys(cleaned).length === 0) {
+      await AsyncStorage.setItem(migratedKeyForUser(userId), "1").catch(() => {});
+      return null;
+    }
+    await apiPatch("/users/me/notification-preferences", cleaned);
+    await AsyncStorage.setItem(migratedKeyForUser(userId), "1").catch(() => {});
+    await AsyncStorage.removeItem(storageKeyForUser(userId)).catch(() => {});
+    return cleaned;
+  } catch {
+    // Migration is best-effort; never throw.
+    return null;
+  }
+}
 
 type RowDef = {
   key: PrefKey;
@@ -183,7 +237,7 @@ function ToggleRow({
 
 export default function NotificationsScreen() {
   const insets = useSafeAreaInsets();
-  const { user } = useApp();
+  const { user, apiGet, apiPatch } = useApp();
   const topPad = insets.top + (Platform.OS === "web" ? 67 : 12);
 
   const [prefs, setPrefs] = useState<Prefs>(DEFAULT_PREFS);
@@ -199,16 +253,19 @@ export default function NotificationsScreen() {
     }
     (async () => {
       try {
-        const raw = await AsyncStorage.getItem(storageKeyForUser(user.id));
+        // Migrate any legacy device-only prefs up to the server first so the
+        // server is the source of truth for the GET that follows.
+        await migrateLocalPrefs(user.id, apiPatch);
+        const remote = (await apiGet("/users/me/notification-preferences")) as
+          | Partial<Prefs>
+          | null;
         if (cancelled) return;
-        if (raw) {
-          try {
-            const parsed = JSON.parse(raw);
-            setPrefs({ ...DEFAULT_PREFS, ...parsed });
-          } catch {
-            setPrefs(DEFAULT_PREFS);
-          }
+        if (remote && typeof remote === "object") {
+          setPrefs({ ...DEFAULT_PREFS, ...remote });
         }
+      } catch {
+        // Network failure: keep defaults so the screen still renders. Toggles
+        // will retry on the next change.
       } finally {
         if (!cancelled) setHydrated(true);
       }
@@ -216,18 +273,19 @@ export default function NotificationsScreen() {
     return () => {
       cancelled = true;
     };
-  }, [user?.id]);
+  }, [user?.id, apiGet, apiPatch]);
 
   const handleToggle = (key: PrefKey) => (next: boolean) => {
     Haptics.selectionAsync();
+    // Optimistic update — revert if the server rejects the change.
+    let previous: boolean | undefined;
     setPrefs((prev) => {
-      const updated = { ...prev, [key]: next };
-      if (user?.id) {
-        AsyncStorage.setItem(storageKeyForUser(user.id), JSON.stringify(updated)).catch(
-          () => {},
-        );
-      }
-      return updated;
+      previous = prev[key];
+      return { ...prev, [key]: next };
+    });
+    if (!user?.id) return;
+    apiPatch("/users/me/notification-preferences", { [key]: next }).catch(() => {
+      setPrefs((prev) => ({ ...prev, [key]: previous ?? prev[key] }));
     });
   };
 

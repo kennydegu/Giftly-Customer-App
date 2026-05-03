@@ -31,6 +31,19 @@ export const usersTable = pgTable("users", {
   // users don't suddenly start exposing their birthday or gift history.
   shareBirthday: boolean("share_birthday").default(false).notNull(),
   shareGiftHistory: boolean("share_gift_history").default(false).notNull(),
+  // Notification preferences synced across devices. Booleans default to the
+  // same values shipped in the mobile DEFAULT_PREFS so existing users see no
+  // behavior change after migration.
+  notifyPushGiftReceived: boolean("notify_push_gift_received").default(true).notNull(),
+  notifyPushOrderStatus: boolean("notify_push_order_status").default(true).notNull(),
+  notifyPushOccasions: boolean("notify_push_occasions").default(true).notNull(),
+  notifyPushRecommendations: boolean("notify_push_recommendations").default(false).notNull(),
+  notifyPushAnnouncements: boolean("notify_push_announcements").default(false).notNull(),
+  notifySmsOrderConfirmations: boolean("notify_sms_order_confirmations").default(true).notNull(),
+  notifySmsDeliveryUpdates: boolean("notify_sms_delivery_updates").default(true).notNull(),
+  notifyEmailReceipts: boolean("notify_email_receipts").default(true).notNull(),
+  notifyEmailWeeklyDigest: boolean("notify_email_weekly_digest").default(false).notNull(),
+  notifyEmailPromotions: boolean("notify_email_promotions").default(false).notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
