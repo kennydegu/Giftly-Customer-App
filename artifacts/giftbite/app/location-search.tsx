@@ -292,13 +292,16 @@ export default function LocationSearchScreen() {
     } catch {}
   };
 
+  const topPad = insets.top + (Platform.OS === "web" ? 67 : 12);
+  const bottomPad = insets.bottom + (Platform.OS === "web" ? 34 : 24);
+
   return (
     <KeyboardAvoidingView
       style={styles.container}
       behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
       <Stack.Screen options={{ headerShown: false }} />
-      <View style={[styles.header, { paddingTop: insets.top + 12 }]}>
+      <View style={[styles.header, { paddingTop: topPad }]}>
         <TouchableOpacity onPress={() => router.back()} style={styles.backBtn} activeOpacity={0.7}>
           <Ionicons name="chevron-back" size={26} color={Colors.light.text} />
         </TouchableOpacity>
@@ -308,8 +311,9 @@ export default function LocationSearchScreen() {
 
       <ScrollView
         style={{ flex: 1 }}
-        contentContainerStyle={{ padding: 20 }}
+        contentContainerStyle={{ padding: 20, paddingBottom: bottomPad + 20 }}
         keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
       >
         <Text style={styles.label}>Where are you looking?</Text>
         <Text style={styles.helper}>
