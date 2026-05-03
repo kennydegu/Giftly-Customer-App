@@ -37,6 +37,7 @@ import { useApp } from "@/context/AppContext";
 import * as Haptics from "expo-haptics";
 import { CoverArtCard } from "@/components/CoverArtCard";
 import { HandwrittenMessageInput } from "@/components/HandwrittenMessageInput";
+import { ThankYouVideoRecorder } from "@/components/ThankYouVideoRecorder";
 import { getCoverArtTheme, themeIdForOccasion } from "@/lib/coverArtThemes";
 
 const DEFAULT_THANK_YOU = "Thank you so much! That meal was incredible 😊";
@@ -805,12 +806,14 @@ function ThankYouSheet({
   const [mode, setMode] = useState<"choose" | "text">("choose");
   const [text, setText] = useState(DEFAULT_THANK_YOU);
   const [busy, setBusy] = useState(false);
+  const [recorderOpen, setRecorderOpen] = useState(false);
 
   useEffect(() => {
     if (visible) {
       setMode("choose");
       setText(DEFAULT_THANK_YOU);
       setBusy(false);
+      setRecorderOpen(false);
     }
   }, [visible]);
 
@@ -826,6 +829,39 @@ function ThankYouSheet({
     } finally {
       setBusy(false);
     }
+  };
+
+  const uploadAndConfirm = async (
+    uri: string,
+    mediaType: "photo" | "video",
+    mimeType?: string,
+  ) => {
+    // 1) Get presigned URL
+    const upload = await apiPost(`/gifts/${giftId}/thank-you/upload`, {});
+    const { uploadURL, objectPath } = upload as {
+      uploadURL: string;
+      objectPath: string;
+    };
+
+    // 2) Read the local file as a blob and PUT to GCS.
+    const fileResp = await fetch(uri);
+    const blob = await fileResp.blob();
+    const contentType =
+      mimeType || (mediaType === "photo" ? "image/jpeg" : "video/mp4");
+    const putResp = await fetch(uploadURL, {
+      method: "PUT",
+      headers: { "Content-Type": contentType },
+      body: blob,
+    });
+    if (!putResp.ok) {
+      throw new Error(`Upload failed (${putResp.status})`);
+    }
+
+    // 3) Confirm
+    await apiPost(`/gifts/${giftId}/thank-you`, {
+      mediaUrl: objectPath,
+      mediaType,
+    });
   };
 
   const sendMedia = async (mediaType: "photo" | "video") => {
@@ -850,34 +886,41 @@ function ThankYouSheet({
         return;
       }
       const asset = picked.assets[0];
+      await uploadAndConfirm(asset.uri, mediaType, asset.mimeType);
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      onSent();
+    } catch (e: any) {
+      Alert.alert("Could not send", e?.message || "Please try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
 
-      // 1) Get presigned URL
-      const upload = await apiPost(`/gifts/${giftId}/thank-you/upload`, {});
-      const { uploadURL, objectPath } = upload as {
-        uploadURL: string;
-        objectPath: string;
-      };
+  const handleRecordNow = () => {
+    if (Platform.OS === "web") {
+      // Web fallback: use the library picker since in-browser camera capture
+      // isn't supported by expo-camera here.
+      sendMedia("video");
+      return;
+    }
+    setRecorderOpen(true);
+  };
 
-      // 2) Read the local file as a blob and PUT to GCS.
-      const fileResp = await fetch(asset.uri);
-      const blob = await fileResp.blob();
-      const contentType =
-        asset.mimeType ||
-        (mediaType === "photo" ? "image/jpeg" : "video/mp4");
-      const putResp = await fetch(uploadURL, {
-        method: "PUT",
-        headers: { "Content-Type": contentType },
-        body: blob,
-      });
-      if (!putResp.ok) {
-        throw new Error(`Upload failed (${putResp.status})`);
-      }
-
-      // 3) Confirm
-      await apiPost(`/gifts/${giftId}/thank-you`, {
-        mediaUrl: objectPath,
-        mediaType,
-      });
+  const handleRecorded = async (uri: string) => {
+    setRecorderOpen(false);
+    setBusy(true);
+    try {
+      // iOS often produces .mov (quicktime); Android produces .mp4. Derive
+      // the MIME type from the file extension so downstream playback gets
+      // the right hint instead of a hardcoded video/mp4.
+      const ext = uri.split("?")[0].split(".").pop()?.toLowerCase();
+      const mime =
+        ext === "mov"
+          ? "video/quicktime"
+          : ext === "webm"
+            ? "video/webm"
+            : "video/mp4";
+      await uploadAndConfirm(uri, "video", mime);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       onSent();
     } catch (e: any) {
@@ -932,8 +975,19 @@ function ThankYouSheet({
               />
               <SheetOption
                 icon="videocam"
-                label="Record a video"
-                description="Up to 30 seconds"
+                label="Record now"
+                description={
+                  Platform.OS === "web"
+                    ? "Pick a video from your library"
+                    : "Open camera (up to 30s)"
+                }
+                onPress={handleRecordNow}
+                disabled={busy}
+              />
+              <SheetOption
+                icon="film"
+                label="Pick a video"
+                description="Choose from your library"
                 onPress={() => sendMedia("video")}
                 disabled={busy}
               />
@@ -992,6 +1046,11 @@ function ThankYouSheet({
           )}
         </View>
       </KeyboardAvoidingView>
+      <ThankYouVideoRecorder
+        visible={recorderOpen}
+        onClose={() => setRecorderOpen(false)}
+        onRecorded={handleRecorded}
+      />
     </Modal>
   );
 }
