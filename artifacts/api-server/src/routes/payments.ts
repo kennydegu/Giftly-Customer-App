@@ -3,6 +3,11 @@ import { db } from "@workspace/db";
 import { menuItemsTable, giftsTable } from "@workspace/db/schema";
 import { eq } from "drizzle-orm";
 import { requireAuth } from "../lib/auth";
+import {
+  sendPushNotification,
+  getPushTokenForUserId,
+  getPushTokenForPhone,
+} from "../lib/push";
 
 const router = Router();
 
@@ -147,6 +152,26 @@ router.post("/payments/gift/:giftId", requireAuth, async (req, res) => {
     }).where(eq(giftsTable.id, giftId));
 
     const [updated] = await db.select().from(giftsTable).where(eq(giftsTable.id, giftId)).limit(1);
+
+    // Fire-and-forget push notifications now that the gift is paid.
+    void (async () => {
+      try {
+        const senderToken = await getPushTokenForUserId(user.id);
+        await sendPushNotification(senderToken, {
+          title: "Gift sent! 🎁",
+          body: `Your gift is on its way. They're going to love it.`,
+          data: { type: "gift_sent", giftId },
+        });
+        const recipientToken = await getPushTokenForPhone(updated.recipientPhone);
+        await sendPushNotification(recipientToken, {
+          title: "You've got a gift! 🎁",
+          body: "Someone special sent you something. Tap to unwrap it.",
+          data: { type: "gift_received", giftId },
+        });
+      } catch (e) {
+        req.log.warn({ e }, "post-payment push notifications failed");
+      }
+    })();
 
     res.json({
       success: true,

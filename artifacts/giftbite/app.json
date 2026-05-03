@@ -46,8 +46,19 @@
         {
           "locationAlwaysAndWhenInUsePermission": "Allow Giftly to use your location to find restaurants near you."
         }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#E8442A"
+        }
       ]
     ],
+    "notification": {
+      "iosDisplayInForeground": true,
+      "color": "#E8442A",
+      "androidMode": "default"
+    },
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true

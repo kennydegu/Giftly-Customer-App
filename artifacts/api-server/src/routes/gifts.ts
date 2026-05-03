@@ -4,6 +4,11 @@ import { giftsTable, restaurantsTable, menuItemsTable, usersTable } from "@works
 import { eq, or, and } from "drizzle-orm";
 import { requireAuth } from "../lib/auth";
 import crypto from "crypto";
+import {
+  sendPushNotification,
+  getPushTokenForUserId,
+  getPushTokenForPhone,
+} from "../lib/push";
 
 const router = Router();
 
@@ -229,6 +234,29 @@ router.post("/gifts", requireAuth, async (req, res) => {
 
     const [gift] = await db.select().from(giftsTable).where(eq(giftsTable.id, giftId)).limit(1);
 
+    // Fire-and-forget push notifications when the gift is created already paid.
+    if (initialStatus === "paid") {
+      const recipientLabel: string = recipientName || "your recipient";
+      void (async () => {
+        try {
+          const senderToken = await getPushTokenForUserId(user.id);
+          await sendPushNotification(senderToken, {
+            title: "Gift sent! 🎁",
+            body: `Your gift is on its way to ${recipientLabel}. They're going to love it.`,
+            data: { type: "gift_sent", giftId },
+          });
+          const recipientToken = await getPushTokenForPhone(recipientPhone);
+          await sendPushNotification(recipientToken, {
+            title: "You've got a gift! 🎁",
+            body: "Someone special sent you something. Tap to unwrap it.",
+            data: { type: "gift_received", giftId },
+          });
+        } catch (e) {
+          req.log.warn({ e }, "post-create push notifications failed");
+        }
+      })();
+    }
+
     res.status(201).json({ gift: formatGift(gift, restaurant.name, restaurant.address, user) });
   } catch (err) {
     req.log.error({ err }, "Create gift error");
@@ -366,6 +394,36 @@ router.post("/gifts/redeem", requireAuth, async (req, res) => {
     const sender = updated.senderId
       ? (await db.select().from(usersTable).where(eq(usersTable.id, updated.senderId)).limit(1))[0]
       : undefined;
+
+    // Notify the original sender that their gift was just redeemed.
+    if (updated.senderId) {
+      const recipientLabel = updated.recipientPhone
+        ? `Your recipient`
+        : "They";
+      // Try to find the recipient's display name for warmer copy
+      let recipientName: string | null = null;
+      if (updated.recipientId) {
+        const [recip] = await db.select().from(usersTable).where(eq(usersTable.id, updated.recipientId)).limit(1);
+        recipientName = recip?.name || null;
+      }
+      if (!recipientName && updated.recipientPhone) {
+        const [recip] = await db.select().from(usersTable).where(eq(usersTable.phone, updated.recipientPhone)).limit(1);
+        recipientName = recip?.name || null;
+      }
+      const who = recipientName || recipientLabel;
+      void (async () => {
+        try {
+          const senderToken = await getPushTokenForUserId(updated.senderId!);
+          await sendPushNotification(senderToken, {
+            title: "Gift redeemed! ✅",
+            body: `${who} just used your gift. You made their day!`,
+            data: { type: "gift_redeemed", giftId: updated.id },
+          });
+        } catch (e) {
+          req.log.warn({ e }, "post-redeem push notification failed");
+        }
+      })();
+    }
 
     res.json({
       success: true,

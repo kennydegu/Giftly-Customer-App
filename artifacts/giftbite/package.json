@@ -59,6 +59,8 @@
     "@react-navigation/bottom-tabs": "^7.15.11",
     "expo-camera": "~17.0.10",
     "expo-contacts": "~15.0.11",
+    "expo-device": "~8.0.10",
+    "expo-notifications": "~0.32.17",
     "react-native-maps": "1.20.1",
     "react-native-qrcode-svg": "^6.3.21"
   }

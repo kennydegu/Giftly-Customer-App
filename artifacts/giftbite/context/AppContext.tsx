@@ -1,5 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import React, { createContext, useContext, useState, useEffect, useMemo, ReactNode } from "react";
+import React, { createContext, useContext, useState, useEffect, useMemo, useRef, ReactNode } from "react";
+import { Platform } from "react-native";
+import { registerForPushNotificationsAsync } from "@/lib/push";
 
 const API_BASE = process.env.EXPO_PUBLIC_DOMAIN
   ? `https://${process.env.EXPO_PUBLIC_DOMAIN}/api`
@@ -126,6 +128,35 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (!filtersHydrated) return;
     AsyncStorage.setItem(BROWSE_FILTERS_KEY, JSON.stringify(browseFilters)).catch(() => {});
   }, [browseFilters, filtersHydrated]);
+
+  // Register for push notifications once per authenticated user (native only).
+  // Keyed by user.id so a different user (or re-login) re-registers.
+  const pushRegisteredForUserRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (Platform.OS === "web") return;
+    if (!user || !token) {
+      pushRegisteredForUserRef.current = null;
+      return;
+    }
+    if (pushRegisteredForUserRef.current === user.id) return;
+    pushRegisteredForUserRef.current = user.id;
+    (async () => {
+      try {
+        const expoToken = await registerForPushNotificationsAsync();
+        if (!expoToken) return;
+        await fetch(`${API_BASE}/push-tokens`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ token: expoToken, platform: Platform.OS }),
+        });
+      } catch {
+        // Never break the app over push registration.
+      }
+    })();
+  }, [user, token]);
 
   const setLastLocation = (loc: LastLocation | null) => {
     setLastLocationState(loc);
