@@ -301,7 +301,7 @@ export default function SearchScreen() {
       {/* Results */}
       <ScrollView
         style={styles.results}
-        contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: tabBarHeight + 24, gap: 12 }}
+        contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: tabBarHeight + (Platform.OS === "web" ? 34 : 24), gap: 12 }}
         showsVerticalScrollIndicator={false}
       >
         {isLoading ? (

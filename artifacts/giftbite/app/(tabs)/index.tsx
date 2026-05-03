@@ -101,7 +101,7 @@ export default function HomeScreen() {
   return (
     <ScrollView
       style={styles.container}
-      contentContainerStyle={{ paddingBottom: tabBarHeight + 24 }}
+      contentContainerStyle={{ paddingBottom: tabBarHeight + (Platform.OS === "web" ? 34 : 24) }}
       showsVerticalScrollIndicator={false}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Colors.primary} />}
     >
