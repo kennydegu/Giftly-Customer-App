@@ -198,6 +198,13 @@ export function ContactsPicker({ visible, onClose, onSelect }: Props) {
   }, [apiGet]);
 
   const loadContacts = useCallback(async () => {
+    // Web has no native address book — skip the expo-contacts path entirely
+    // and let the picker render with just recents + the optional browser
+    // Contact Picker API row.
+    if (Platform.OS === "web") {
+      setStatus("ready");
+      return;
+    }
     setStatus("loading");
     const { status: perm } = await Contacts.requestPermissionsAsync();
     if (perm !== "granted") {
@@ -361,7 +368,38 @@ export function ContactsPicker({ visible, onClose, onSelect }: Props) {
     return out;
   }, [contacts, enrichedRecents, filterRows]);
 
-  if (Platform.OS === "web") return null;
+  // Browser Contact Picker API (Chrome on Android, some Edge builds). When
+  // present we surface a tappable row that opens the native browser picker
+  // and pipes the result back through onSelect just like the expo-contacts
+  // flow. Detected once per render — feature-detection is cheap.
+  const browserContactPicker = useMemo(() => {
+    if (Platform.OS !== "web") return null;
+    if (typeof navigator === "undefined") return null;
+    const nav = navigator as unknown as {
+      contacts?: { select?: (props: string[], opts?: { multiple?: boolean }) => Promise<Array<{ name?: string[]; tel?: string[] }>> };
+    };
+    return nav.contacts?.select ? nav.contacts : null;
+  }, []);
+
+  const handleBrowserPick = useCallback(async () => {
+    if (!browserContactPicker?.select) return;
+    try {
+      const picked = await browserContactPicker.select(["name", "tel"], { multiple: false });
+      const first = picked?.[0];
+      const tel = first?.tel?.[0];
+      if (!tel) return;
+      const digits = normalizePhone(tel);
+      if (digits.length !== 10) {
+        showToast("That contact doesn't have a US phone number.", "error");
+        return;
+      }
+      const name = first?.name?.[0]?.trim() || formatDisplay(digits);
+      onSelect(name, formatDisplay(digits));
+      onClose();
+    } catch {
+      // User cancelled or denied — no-op.
+    }
+  }, [browserContactPicker, onClose, onSelect, showToast]);
 
   const renderItem = ({ item, section }: { item: ContactResult; section: { title: string } }) => {
     const avatarColor = getAvatarColor(item.name);
@@ -479,7 +517,7 @@ export function ContactsPicker({ visible, onClose, onSelect }: Props) {
           </TouchableOpacity>
         </View>
 
-        {status === "ready" && (
+        {status === "ready" && (sections.length > 0 || Platform.OS !== "web") && (
           <View style={styles.searchBar}>
             <Ionicons name="search" size={17} color={Colors.light.textMuted} />
             <TextInput
@@ -492,6 +530,23 @@ export function ContactsPicker({ visible, onClose, onSelect }: Props) {
               clearButtonMode="while-editing"
             />
           </View>
+        )}
+
+        {status === "ready" && browserContactPicker && (
+          <TouchableOpacity
+            style={styles.browserPickRow}
+            onPress={handleBrowserPick}
+            activeOpacity={0.85}
+          >
+            <View style={styles.browserPickIcon}>
+              <Ionicons name="people" size={18} color={Colors.primary} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.browserPickTitle}>Pick from device contacts</Text>
+              <Text style={styles.browserPickSub}>Opens your browser's contact picker</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color={Colors.light.textMuted} />
+          </TouchableOpacity>
         )}
 
         {status === "loading" && (
@@ -518,9 +573,23 @@ export function ContactsPicker({ visible, onClose, onSelect }: Props) {
 
         {status === "ready" && sections.length === 0 && (
           <View style={styles.center}>
-            <Text style={styles.hint}>
-              {query ? "No contacts match your search." : "No contacts with phone numbers found."}
-            </Text>
+            {Platform.OS === "web" ? (
+              <>
+                <View style={styles.deniedIcon}>
+                  <Ionicons name="people-outline" size={40} color={Colors.light.textMuted} />
+                </View>
+                <Text style={styles.deniedTitle}>No recent recipients yet</Text>
+                <Text style={styles.deniedText}>
+                  {browserContactPicker
+                    ? "Tap \"Pick from device contacts\" above, or close this and enter a number manually."
+                    : "Your browser can't read your address book. Close this and enter a phone number manually — once you send a gift, recents will show up here."}
+                </Text>
+              </>
+            ) : (
+              <Text style={styles.hint}>
+                {query ? "No contacts match your search." : "No contacts with phone numbers found."}
+              </Text>
+            )}
           </View>
         )}
 
@@ -783,5 +852,37 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontFamily: "Inter_600SemiBold",
     color: "#fff",
+  },
+  browserPickRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 14,
+    marginHorizontal: 16,
+    marginBottom: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: 13,
+    backgroundColor: Colors.primary + "10",
+    borderWidth: 1,
+    borderColor: Colors.primary + "33",
+  },
+  browserPickIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: Colors.primary + "1A",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  browserPickTitle: {
+    fontSize: 14,
+    fontFamily: "Inter_600SemiBold",
+    color: Colors.light.text,
+  },
+  browserPickSub: {
+    fontSize: 12,
+    fontFamily: "Inter_400Regular",
+    color: Colors.light.textSecondary,
+    marginTop: 2,
   },
 });

@@ -452,44 +452,22 @@ export default function GiftBuilderScreen() {
         {/* Recipient */}
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Who is this for?</Text>
-          {Platform.OS !== "web" && (
-            <TouchableOpacity
-              style={styles.chooseRecipientBtn}
-              onPress={() => {
-                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                setShowContacts(true);
-              }}
-              activeOpacity={0.9}
-            >
-              <Ionicons name="people" size={20} color="#fff" />
-              <Text style={styles.chooseRecipientBtnText}>
-                {recipientPhone ? "Choose a different recipient" : "Choose recipient"}
-              </Text>
-              <Ionicons name="chevron-forward" size={18} color="#fff" />
-            </TouchableOpacity>
-          )}
+          <TouchableOpacity
+            style={styles.chooseRecipientBtn}
+            onPress={() => {
+              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+              setShowContacts(true);
+            }}
+            activeOpacity={0.9}
+          >
+            <Ionicons name="people" size={20} color="#fff" />
+            <Text style={styles.chooseRecipientBtnText}>
+              {recipientPhone ? "Choose a different recipient" : "Choose from contacts"}
+            </Text>
+            <Ionicons name="chevron-forward" size={18} color="#fff" />
+          </TouchableOpacity>
 
-          {Platform.OS === "web" && (
-            <TouchableOpacity
-              style={styles.chooseRecipientBtnDisabled}
-              onPress={() =>
-                Alert.alert(
-                  "Available on mobile",
-                  "Picking a recipient straight from your contacts works on the iPhone or Android app. On web, just type their phone number below.",
-                )
-              }
-              activeOpacity={0.85}
-            >
-              <Ionicons name="people-outline" size={20} color={Colors.light.textSecondary} />
-              <View style={styles.chooseRecipientStubTextWrap}>
-                <Text style={styles.chooseRecipientStubTitle}>Choose from contacts</Text>
-                <Text style={styles.chooseRecipientStubSub}>Available on the iPhone & Android app</Text>
-              </View>
-              <Ionicons name="phone-portrait-outline" size={18} color={Colors.light.textSecondary} />
-            </TouchableOpacity>
-          )}
-
-          {Platform.OS !== "web" && !showManualEntry && !recipientPhone && (
+          {!showManualEntry && !recipientPhone && (
             <TouchableOpacity
               style={styles.manualToggle}
               onPress={() => setShowManualEntry(true)}
@@ -1069,34 +1047,6 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.18,
     shadowRadius: 8,
     elevation: 3,
-  },
-  chooseRecipientBtnDisabled: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    backgroundColor: Colors.light.surface,
-    borderWidth: 1,
-    borderColor: Colors.light.border,
-    borderStyle: "dashed",
-    borderRadius: 14,
-    paddingHorizontal: 18,
-    paddingVertical: 14,
-    marginTop: 14,
-    marginBottom: 6,
-  },
-  chooseRecipientStubTextWrap: {
-    flex: 1,
-  },
-  chooseRecipientStubTitle: {
-    fontSize: 15,
-    fontFamily: "Inter_600SemiBold",
-    color: Colors.light.text,
-  },
-  chooseRecipientStubSub: {
-    fontSize: 12,
-    fontFamily: "Inter_400Regular",
-    color: Colors.light.textSecondary,
-    marginTop: 2,
   },
   chooseRecipientBtnText: {
     flex: 1,

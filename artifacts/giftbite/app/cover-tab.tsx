@@ -516,34 +516,32 @@ export default function CoverTabScreen() {
               <Text style={styles.stepLabel}>Who are you covering?</Text>
             </View>
 
-            {Platform.OS !== "web" && (
-              <View style={{ paddingHorizontal: 20, paddingTop: 4 }}>
-                <TouchableOpacity
-                  style={styles.chooseRecipientBtn}
-                  onPress={() => {
-                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                    setShowContacts(true);
-                  }}
-                  activeOpacity={0.9}
-                >
-                  <Ionicons name="people" size={20} color="#fff" />
-                  <Text style={styles.chooseRecipientBtnText}>
-                    {recipientPhone ? "Choose a different recipient" : "Choose recipient"}
-                  </Text>
-                  <Ionicons name="chevron-forward" size={18} color="#fff" />
-                </TouchableOpacity>
+            <View style={{ paddingHorizontal: 20, paddingTop: 4 }}>
+              <TouchableOpacity
+                style={styles.chooseRecipientBtn}
+                onPress={() => {
+                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                  setShowContacts(true);
+                }}
+                activeOpacity={0.9}
+              >
+                <Ionicons name="people" size={20} color="#fff" />
+                <Text style={styles.chooseRecipientBtnText}>
+                  {recipientPhone ? "Choose a different recipient" : "Choose from contacts"}
+                </Text>
+                <Ionicons name="chevron-forward" size={18} color="#fff" />
+              </TouchableOpacity>
 
-                {!showManualEntry && !recipientPhone && (
-                  <TouchableOpacity
-                    style={styles.manualToggle}
-                    onPress={() => setShowManualEntry(true)}
-                    activeOpacity={0.7}
-                  >
-                    <Text style={styles.manualToggleText}>Enter number manually</Text>
-                  </TouchableOpacity>
-                )}
-              </View>
-            )}
+              {!showManualEntry && !recipientPhone && (
+                <TouchableOpacity
+                  style={styles.manualToggle}
+                  onPress={() => setShowManualEntry(true)}
+                  activeOpacity={0.7}
+                >
+                  <Text style={styles.manualToggleText}>Enter number manually</Text>
+                </TouchableOpacity>
+              )}
+            </View>
 
             {(showManualEntry || recipientPhone || Platform.OS === "web") && (
               <View style={styles.section}>
