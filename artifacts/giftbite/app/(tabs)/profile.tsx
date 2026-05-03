@@ -103,25 +103,6 @@ export default function ProfileScreen() {
 
       {/* Sections */}
       <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Gifts</Text>
-        <View style={styles.sectionCard}>
-          <MenuItem
-            icon="send-outline"
-            label="Gifts Sent"
-            subtitle="View all your sent gifts"
-            onPress={() => router.push("/(tabs)/gifts")}
-          />
-          <View style={styles.divider} />
-          <MenuItem
-            icon="gift-outline"
-            label="Gifts Received"
-            subtitle="Gifts from friends & family"
-            onPress={() => { router.push("/(tabs)/gifts"); }}
-          />
-        </View>
-      </View>
-
-      <View style={styles.section}>
         <Text style={styles.sectionTitle}>Account</Text>
         <View style={styles.sectionCard}>
           <MenuItem
