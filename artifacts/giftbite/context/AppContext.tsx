@@ -22,12 +22,31 @@ export interface GiftCartItem {
   photo?: string | null;
 }
 
+export type BrowseSortKey = "default" | "rating" | "priceAsc" | "priceDesc";
+
+export interface BrowseFilters {
+  cuisine: string;
+  prices: string[];
+  minRating: number | null;
+  sortBy: BrowseSortKey;
+}
+
+export const DEFAULT_BROWSE_FILTERS: BrowseFilters = {
+  cuisine: "All",
+  prices: [],
+  minRating: null,
+  sortBy: "default",
+};
+
 interface AppContextValue {
   user: User | null;
   token: string | null;
   isLoading: boolean;
   cart: GiftCartItem[];
   cartRestaurantId: string | null;
+  browseFilters: BrowseFilters;
+  setBrowseFilters: (updater: BrowseFilters | ((prev: BrowseFilters) => BrowseFilters)) => void;
+  resetBrowseFilters: () => void;
   login: (phone: string, otp: string, name?: string) => Promise<void>;
   logout: () => Promise<void>;
   sendOtp: (phone: string) => Promise<{ otp?: string }>;
@@ -41,6 +60,8 @@ interface AppContextValue {
   apiPatch: (path: string, body: any) => Promise<any>;
 }
 
+const BROWSE_FILTERS_KEY = "giftly_browse_filters";
+
 const AppContext = createContext<AppContextValue | null>(null);
 
 export function AppProvider({ children }: { children: ReactNode }) {
@@ -49,26 +70,55 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [isLoading, setIsLoading] = useState(true);
   const [cart, setCart] = useState<GiftCartItem[]>([]);
   const [cartRestaurantId, setCartRestaurantId] = useState<string | null>(null);
+  const [browseFilters, setBrowseFiltersState] = useState<BrowseFilters>(DEFAULT_BROWSE_FILTERS);
+  const [filtersHydrated, setFiltersHydrated] = useState(false);
 
   useEffect(() => {
     const restore = async () => {
       try {
-        const [savedToken, savedUser] = await Promise.all([
+        const [savedToken, savedUser, savedFilters] = await Promise.all([
           AsyncStorage.getItem("giftly_token"),
           AsyncStorage.getItem("giftly_user"),
+          AsyncStorage.getItem(BROWSE_FILTERS_KEY),
         ]);
         if (savedToken && savedUser) {
           setToken(savedToken);
           setUser(JSON.parse(savedUser));
         }
+        if (savedFilters) {
+          try {
+            const parsed = JSON.parse(savedFilters);
+            setBrowseFiltersState({ ...DEFAULT_BROWSE_FILTERS, ...parsed });
+          } catch {
+            // ignore malformed
+          }
+        }
       } catch (e) {
         // ignore
       } finally {
+        setFiltersHydrated(true);
         setIsLoading(false);
       }
     };
     restore();
   }, []);
+
+  useEffect(() => {
+    if (!filtersHydrated) return;
+    AsyncStorage.setItem(BROWSE_FILTERS_KEY, JSON.stringify(browseFilters)).catch(() => {});
+  }, [browseFilters, filtersHydrated]);
+
+  const setBrowseFilters = (
+    updater: BrowseFilters | ((prev: BrowseFilters) => BrowseFilters)
+  ) => {
+    setBrowseFiltersState((prev) =>
+      typeof updater === "function" ? (updater as (p: BrowseFilters) => BrowseFilters)(prev) : updater
+    );
+  };
+
+  const resetBrowseFilters = () => {
+    setBrowseFiltersState(DEFAULT_BROWSE_FILTERS);
+  };
 
   const apiGet = async (path: string) => {
     const headers: Record<string, string> = { "Content-Type": "application/json" };
@@ -186,6 +236,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       isLoading,
       cart,
       cartRestaurantId,
+      browseFilters,
+      setBrowseFilters,
+      resetBrowseFilters,
       login,
       logout,
       sendOtp,
@@ -198,7 +251,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       apiPost,
       apiPatch,
     }),
-    [user, token, isLoading, cart, cartRestaurantId]
+    [user, token, isLoading, cart, cartRestaurantId, browseFilters]
   );
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

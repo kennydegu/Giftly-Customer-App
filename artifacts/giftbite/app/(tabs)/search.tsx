@@ -16,14 +16,14 @@ import { useBottomTabBarHeight } from "@react-navigation/bottom-tabs";
 import { Ionicons } from "@expo/vector-icons";
 import { useQuery } from "@tanstack/react-query";
 import { Colors } from "@/constants/colors";
-import { useApp } from "@/context/AppContext";
+import { useApp, BrowseSortKey } from "@/context/AppContext";
 import * as Haptics from "expo-haptics";
 
 const CUISINES = ["All", "American", "Japanese", "Italian", "Mexican", "Indian", "French", "Chinese", "Thai"];
 const PRICE_TIERS = ["$", "$$", "$$$", "$$$$"];
 const RATING_OPTIONS = [3.0, 3.5, 4.0, 4.5];
 
-type SortKey = "default" | "rating" | "priceAsc" | "priceDesc";
+type SortKey = BrowseSortKey;
 const SORT_OPTIONS: { key: SortKey; label: string }[] = [
   { key: "default", label: "Default" },
   { key: "rating", label: "Highest Rated" },
@@ -46,14 +46,18 @@ interface Restaurant {
 export default function SearchScreen() {
   const insets = useSafeAreaInsets();
   const tabBarHeight = useBottomTabBarHeight();
-  const { apiGet } = useApp();
+  const { apiGet, browseFilters, setBrowseFilters, resetBrowseFilters } = useApp();
   const params = useLocalSearchParams();
   const [search, setSearch] = useState("");
-  const [selectedCuisine, setSelectedCuisine] = useState("All");
-  const [selectedPrices, setSelectedPrices] = useState<string[]>([]);
-  const [minRating, setMinRating] = useState<number | null>(null);
-  const [sortBy, setSortBy] = useState<SortKey>("default");
   const [showFilters, setShowFilters] = useState(false);
+
+  const selectedCuisine = browseFilters.cuisine;
+  const selectedPrices = browseFilters.prices;
+  const minRating = browseFilters.minRating;
+  const sortBy = browseFilters.sortBy;
+
+  const setSelectedCuisine = (cuisine: string) =>
+    setBrowseFilters((prev) => ({ ...prev, cuisine }));
 
   const activeFilterCount =
     selectedPrices.length + (minRating !== null ? 1 : 0) + (sortBy !== "default" ? 1 : 0);
@@ -108,26 +112,30 @@ export default function SearchScreen() {
 
   const togglePrice = (tier: string) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    setSelectedPrices((prev) =>
-      prev.includes(tier) ? prev.filter((p) => p !== tier) : [...prev, tier]
-    );
+    setBrowseFilters((prev) => ({
+      ...prev,
+      prices: prev.prices.includes(tier)
+        ? prev.prices.filter((p) => p !== tier)
+        : [...prev.prices, tier],
+    }));
   };
 
   const selectRating = (rating: number) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    setMinRating((prev) => (prev === rating ? null : rating));
+    setBrowseFilters((prev) => ({
+      ...prev,
+      minRating: prev.minRating === rating ? null : rating,
+    }));
   };
 
   const selectSort = (key: SortKey) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    setSortBy(key);
+    setBrowseFilters((prev) => ({ ...prev, sortBy: key }));
   };
 
   const clearFilters = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    setSelectedPrices([]);
-    setMinRating(null);
-    setSortBy("default");
+    resetBrowseFilters();
   };
 
   const topPad = insets.top + (Platform.OS === "web" ? 67 : 0);
