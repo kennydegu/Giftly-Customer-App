@@ -40,6 +40,7 @@ function RootLayoutNav() {
       <Stack.Screen name="onboarding" />
       <Stack.Screen name="(auth)" />
       <Stack.Screen name="(tabs)" />
+      <Stack.Screen name="occasion/[occasion]" options={{ presentation: "card" }} />
       <Stack.Screen name="restaurant/[id]" options={{ presentation: "card" }} />
       <Stack.Screen name="item/[id]" options={{ presentation: "card" }} />
       <Stack.Screen name="gift-builder" options={{ presentation: "card" }} />
