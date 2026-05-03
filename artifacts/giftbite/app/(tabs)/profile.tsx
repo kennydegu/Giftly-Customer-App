@@ -152,7 +152,7 @@ export default function ProfileScreen() {
             icon="notifications-outline"
             label="Notifications"
             subtitle="Push & SMS preferences"
-            onPress={() => {}}
+            onPress={() => router.push("/notifications")}
           />
           <View style={styles.divider} />
           <MenuItem
