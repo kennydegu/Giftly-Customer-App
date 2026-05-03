@@ -10,6 +10,7 @@ import merchantRouter from "./merchant";
 import adminRouter from "./admin";
 import pushRouter from "./push";
 import notificationPreferencesRouter from "./notification-preferences";
+import recommendationsRouter from "./recommendations";
 
 const router: IRouter = Router();
 
@@ -24,5 +25,6 @@ router.use(merchantRouter);
 router.use(adminRouter);
 router.use(pushRouter);
 router.use(notificationPreferencesRouter);
+router.use(recommendationsRouter);
 
 export default router;

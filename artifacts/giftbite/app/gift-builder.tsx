@@ -24,9 +24,57 @@ const OCCASIONS = [
   "Just Because", "Get Well", "Holiday", "Graduation",
 ];
 
+interface RecommendationResult {
+  item: {
+    id: string;
+    name: string;
+    price: number;
+    photo: string | null;
+    category: string;
+    dietaryTags: string[];
+    restaurantId: string;
+  } | null;
+  reasons: {
+    matchedTags: string[];
+    isFavorite: boolean;
+    recipientName: string | null;
+  } | null;
+}
+
+// Build the human-friendly justification sentence shown on the recommendation
+// card. Returns null when there's nothing meaningful to say (caller should
+// then suppress the card entirely rather than show an empty reason).
+export function buildRecommendationReason(
+  matchedTags: string[],
+  isFavorite: boolean,
+  recipientName: string | null,
+): string | null {
+  const tags = matchedTags.map((t) => t.replace(/-/g, " "));
+  const name = recipientName?.trim() || null;
+  const possessive = name ? `${name}'s` : "their";
+
+  const formatList = (parts: string[]): string => {
+    if (parts.length === 0) return "";
+    if (parts.length === 1) return parts[0];
+    if (parts.length === 2) return `${parts[0]} and ${parts[1]}`;
+    return `${parts.slice(0, -1).join(", ")}, and ${parts[parts.length - 1]}`;
+  };
+
+  if (tags.length > 0 && isFavorite) {
+    return `it's ${formatList(tags)}, and matches ${possessive} favorites.`;
+  }
+  if (tags.length > 0) {
+    return `it's ${formatList(tags)}.`;
+  }
+  if (isFavorite) {
+    return `it's one of ${possessive} favorites.`;
+  }
+  return null;
+}
+
 export default function GiftBuilderScreen() {
   const insets = useSafeAreaInsets();
-  const { cart, cartRestaurantId, removeFromCart, updateCartQuantity, clearCart, apiGet, apiPost, user, fetchPublicProfile } = useApp();
+  const { cart, cartRestaurantId, removeFromCart, updateCartQuantity, clearCart, apiGet, apiPost, user, fetchPublicProfile, addToCart } = useApp();
   const [recipientPhone, setRecipientPhone] = useState("");
   const [recipientName, setRecipientName] = useState("");
   const [message, setMessage] = useState("");
@@ -38,6 +86,8 @@ export default function GiftBuilderScreen() {
   const [profileLoading, setProfileLoading] = useState(false);
   const [showManualEntry, setShowManualEntry] = useState(Platform.OS === "web");
   const [ctaHeight, setCtaHeight] = useState(0);
+  const [recommendation, setRecommendation] = useState<RecommendationResult | null>(null);
+  const [recommendationDismissed, setRecommendationDismissed] = useState(false);
 
   React.useEffect(() => {
     if (cartRestaurantId) {
@@ -45,16 +95,25 @@ export default function GiftBuilderScreen() {
     }
   }, [cartRestaurantId]);
 
-  // Debounced public-profile lookup as the sender types the recipient's phone
+  // Debounced public-profile + recommendation lookup as the sender types the
+  // recipient's phone. Both fire from the same debounce cycle so the card and
+  // the preferences panel appear together.
   useEffect(() => {
     const digits = recipientPhone.replace(/\D/g, "");
     if (digits.length !== 10) {
       setRecipientProfile(null);
+      setRecommendation(null);
+      setRecommendationDismissed(false);
       setProfileLoading(false);
       return;
     }
     const e164 = `+1${digits}`;
     setProfileLoading(true);
+    setRecommendationDismissed(false);
+    // Clear any prior recommendation immediately so a stale card from a
+    // previous recipient or restaurant can't sit visible during the debounce
+    // window before the new lookup resolves.
+    setRecommendation(null);
     let cancelled = false;
     const handle = setTimeout(async () => {
       try {
@@ -63,6 +122,19 @@ export default function GiftBuilderScreen() {
         setRecipientProfile(profile);
         if (profile.exists && profile.name && !recipientName) {
           setRecipientName(profile.name);
+        }
+        if (profile.exists && profile.sharingEnabled !== false && cartRestaurantId) {
+          try {
+            const rec = await apiGet(
+              `/recommendations?phone=${encodeURIComponent(e164)}&restaurantId=${encodeURIComponent(cartRestaurantId)}`,
+            );
+            if (cancelled) return;
+            setRecommendation(rec);
+          } catch {
+            if (!cancelled) setRecommendation(null);
+          }
+        } else {
+          setRecommendation(null);
         }
       } finally {
         if (!cancelled) setProfileLoading(false);
@@ -74,7 +146,7 @@ export default function GiftBuilderScreen() {
       setProfileLoading(false);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [recipientPhone]);
+  }, [recipientPhone, cartRestaurantId]);
 
   const subtotal = cart.reduce((s, i) => s + i.price * i.quantity, 0);
   const fee = subtotal * 0.1;
@@ -422,6 +494,89 @@ export default function GiftBuilderScreen() {
             />
           </View>
         </View>
+
+        {/* Smart recommendation card */}
+        {(() => {
+          if (recommendationDismissed) return null;
+          if (!recommendation?.item || !recommendation.reasons) return null;
+          const reason = buildRecommendationReason(
+            recommendation.reasons.matchedTags,
+            recommendation.reasons.isFavorite,
+            recommendation.reasons.recipientName,
+          );
+          if (!reason) return null;
+          const item = recommendation.item;
+          const alreadyInCart = cart.some((i) => i.menuItemId === item.id);
+          return (
+            <View style={styles.recSectionWrap}>
+              <View style={styles.recCard}>
+                <View style={styles.recCardHeaderRow}>
+                  <View style={styles.recBadge}>
+                    <Ionicons name="sparkles" size={12} color="#fff" />
+                    <Text style={styles.recBadgeText}>Recommended</Text>
+                  </View>
+                  <TouchableOpacity
+                    onPress={() => {
+                      Haptics.selectionAsync();
+                      setRecommendationDismissed(true);
+                    }}
+                    hitSlop={10}
+                    style={styles.recDismiss}
+                  >
+                    <Ionicons name="close" size={18} color={Colors.light.textSecondary} />
+                  </TouchableOpacity>
+                </View>
+                <View style={styles.recBody}>
+                  {item.photo ? (
+                    <Image source={{ uri: item.photo }} style={styles.recImg} resizeMode="cover" />
+                  ) : (
+                    <View style={[styles.recImg, styles.recImgFallback]}>
+                      <Ionicons name="restaurant" size={20} color={Colors.primary} />
+                    </View>
+                  )}
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.recName} numberOfLines={1}>{item.name}</Text>
+                    <Text style={styles.recPrice}>${item.price.toFixed(2)}</Text>
+                    <Text style={styles.recReason} numberOfLines={3}>
+                      We recommend the {item.name} — {reason}
+                    </Text>
+                  </View>
+                </View>
+                {alreadyInCart ? (
+                  <View style={[styles.recAddBtn, styles.recInCart]}>
+                    <Ionicons name="checkmark-circle" size={18} color={Colors.primary} />
+                    <Text style={[styles.recAddBtnText, { color: Colors.primary }]}>In your gift</Text>
+                  </View>
+                ) : (
+                  <TouchableOpacity
+                    style={styles.recAddBtn}
+                    onPress={() => {
+                      // Guard against any stale recommendation slipping through
+                      // — only add when the recommended item belongs to the
+                      // restaurant the gift cart is currently anchored to.
+                      if (!cartRestaurantId || item.restaurantId !== cartRestaurantId) return;
+                      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+                      addToCart(
+                        {
+                          menuItemId: item.id,
+                          name: item.name,
+                          price: item.price,
+                          quantity: 1,
+                          photo: item.photo || undefined,
+                        },
+                        cartRestaurantId,
+                      );
+                    }}
+                    activeOpacity={0.85}
+                  >
+                    <Ionicons name="add-circle" size={18} color="#fff" />
+                    <Text style={styles.recAddBtnText}>Add to gift</Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+            </View>
+          );
+        })()}
 
         {/* Occasion */}
         <View style={styles.section}>
@@ -888,6 +1043,98 @@ const styles = StyleSheet.create({
   },
   browseFavBtn: { flexDirection: "row", alignItems: "center", gap: 2, paddingVertical: 4, paddingHorizontal: 6 },
   browseFavBtnText: { fontSize: 12, fontFamily: "Inter_600SemiBold", color: Colors.primary },
+  recSectionWrap: {
+    paddingHorizontal: 20,
+    paddingTop: 16,
+    paddingBottom: 4,
+  },
+  recCard: {
+    backgroundColor: "#fff",
+    borderRadius: 16,
+    borderWidth: 1.5,
+    borderColor: Colors.primary + "55",
+    padding: 14,
+    gap: 12,
+    shadowColor: Colors.primary,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.12,
+    shadowRadius: 10,
+    elevation: 2,
+  },
+  recCardHeaderRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  recBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    backgroundColor: Colors.primary,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 12,
+  },
+  recBadgeText: {
+    color: "#fff",
+    fontSize: 11,
+    fontFamily: "Inter_700Bold",
+    letterSpacing: 0.4,
+    textTransform: "uppercase",
+  },
+  recDismiss: { padding: 2 },
+  recBody: {
+    flexDirection: "row",
+    gap: 12,
+    alignItems: "center",
+  },
+  recImg: {
+    width: 64,
+    height: 64,
+    borderRadius: 12,
+    backgroundColor: Colors.light.surface,
+  },
+  recImgFallback: {
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    borderColor: Colors.light.border,
+  },
+  recName: {
+    fontSize: 15,
+    fontFamily: "Inter_700Bold",
+    color: Colors.light.text,
+  },
+  recPrice: {
+    fontSize: 13,
+    fontFamily: "Inter_600SemiBold",
+    color: Colors.primary,
+    marginTop: 2,
+  },
+  recReason: {
+    fontSize: 12,
+    fontFamily: "Inter_400Regular",
+    color: Colors.light.textSecondary,
+    lineHeight: 17,
+    marginTop: 4,
+  },
+  recAddBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    backgroundColor: Colors.primary,
+    borderRadius: 12,
+    paddingVertical: 11,
+  },
+  recInCart: {
+    backgroundColor: Colors.primary + "15",
+  },
+  recAddBtnText: {
+    color: "#fff",
+    fontSize: 14,
+    fontFamily: "Inter_700Bold",
+  },
   empty: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12, paddingTop: 80 },
   emptyTitle: { fontSize: 22, fontFamily: "Inter_700Bold", color: Colors.light.text },
   emptySubtitle: { fontSize: 15, fontFamily: "Inter_400Regular", color: Colors.light.textSecondary },
