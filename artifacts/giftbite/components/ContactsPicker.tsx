@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from "react";
+import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import {
   View,
   Text,
@@ -6,7 +6,7 @@ import {
   Modal,
   TouchableOpacity,
   TextInput,
-  FlatList,
+  SectionList,
   ActivityIndicator,
   Platform,
   Linking,
@@ -17,6 +17,7 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 import * as Contacts from "expo-contacts";
 import { Colors } from "@/constants/colors";
+import { useApp } from "@/context/AppContext";
 
 interface ContactResult {
   id: string;
@@ -24,6 +25,8 @@ interface ContactResult {
   phone: string;
   initials: string;
   photoUri?: string;
+  giftlyUserId?: string;
+  giftlyPhoto?: string | null;
 }
 
 interface Props {
@@ -39,14 +42,14 @@ function getInitials(name: string): string {
 }
 
 const AVATAR_PALETTE = [
-  "#E8442A", // coral red (primary)
-  "#F5A623", // golden amber
-  "#D4506E", // rose
-  "#C4321A", // deep coral
-  "#E07B3A", // burnt orange
-  "#B5507A", // berry
-  "#C97B3E", // warm caramel
-  "#8C3D5F", // plum
+  "#E8442A",
+  "#F5A623",
+  "#D4506E",
+  "#C4321A",
+  "#E07B3A",
+  "#B5507A",
+  "#C97B3E",
+  "#8C3D5F",
 ];
 
 function getAvatarColor(name: string): string {
@@ -63,13 +66,23 @@ function normalizePhone(raw: string): string {
   return digits;
 }
 
+function toE164(digits: string): string {
+  return `+1${digits}`;
+}
+
 function formatDisplay(digits: string): string {
   if (digits.length <= 3) return digits;
   if (digits.length <= 6) return `(${digits.slice(0, 3)}) ${digits.slice(3)}`;
   return `(${digits.slice(0, 3)}) ${digits.slice(3, 6)}-${digits.slice(6, 10)}`;
 }
 
+// Session-level cache: keyed by sorted comma-joined E.164 list. Reopening
+// the sheet within the same app session reuses the previous Giftly lookup.
+type GiftlyMatch = { id: string; phone: string; name: string; profilePhoto: string | null };
+const sessionGiftlyCache = new Map<string, Map<string, GiftlyMatch>>();
+
 export function ContactsPicker({ visible, onClose, onSelect }: Props) {
+  const { apiPost } = useApp();
   const [status, setStatus] = useState<"idle" | "loading" | "ready" | "denied">("idle");
   const [contacts, setContacts] = useState<ContactResult[]>([]);
   const [query, setQuery] = useState("");
@@ -93,12 +106,15 @@ export function ContactsPicker({ visible, onClose, onSelect }: Props) {
     });
 
     const results: ContactResult[] = [];
+    const seenPhones = new Set<string>();
     for (const c of data) {
       if (!c.name || !c.phoneNumbers?.length) continue;
       for (const pn of c.phoneNumbers) {
         if (!pn.number) continue;
         const digits = normalizePhone(pn.number);
         if (digits.length !== 10) continue;
+        if (seenPhones.has(digits)) continue;
+        seenPhones.add(digits);
         const photoUri = c.imageAvailable && c.image?.uri ? c.image.uri : undefined;
         results.push({
           id: `${c.id}-${digits}`,
@@ -113,11 +129,46 @@ export function ContactsPicker({ visible, onClose, onSelect }: Props) {
 
     setContacts(results);
     setStatus("ready");
-  }, []);
 
-  // Load contacts when the sheet opens; re-attempt if previously denied so
-  // that re-opening the picker (e.g. after granting in Settings without an
-  // app-foreground event) automatically retries the permission request.
+    // Batch-lookup which contacts are already on Giftly. Cache per-session.
+    if (results.length > 0) {
+      const e164List = results.map((r) => toE164(r.phone));
+      const cacheKey = [...e164List].sort().join(",");
+      const cached = sessionGiftlyCache.get(cacheKey);
+      if (cached) {
+        applyGiftlyMatches(results, cached);
+        return;
+      }
+      try {
+        const resp = await apiPost("/users/by-phones/lookup", { phones: e164List });
+        const matches: GiftlyMatch[] = Array.isArray(resp?.matches) ? resp.matches : [];
+        const matchMap = new Map<string, GiftlyMatch>();
+        for (const m of matches) matchMap.set(m.phone, m);
+        sessionGiftlyCache.set(cacheKey, matchMap);
+        applyGiftlyMatches(results, matchMap);
+      } catch {
+        // Silently degrade — still show contacts without "On Giftly" section
+      }
+    }
+  }, [apiPost]);
+
+  // Apply Giftly matches by mutating-then-setting state to the same array shape.
+  function applyGiftlyMatches(base: ContactResult[], matchMap: Map<string, GiftlyMatch>) {
+    const enriched = base.map((c) => {
+      const m = matchMap.get(toE164(c.phone));
+      if (!m) return c;
+      return {
+        ...c,
+        giftlyUserId: m.id,
+        giftlyPhoto: m.profilePhoto,
+        // Keep the user's local address-book name — it's what they recognize.
+        // Fall back to the Giftly account name only if the local name is empty.
+        name: c.name || m.name,
+      };
+    });
+    setContacts(enriched);
+  }
+
   useEffect(() => {
     if (visible) {
       if (status === "idle" || status === "denied") {
@@ -129,7 +180,6 @@ export function ContactsPicker({ visible, onClose, onSelect }: Props) {
     }
   }, [visible]);
 
-  // Re-check permission when user returns from Settings (AppState foreground transition)
   useEffect(() => {
     if (!visible) return;
 
@@ -141,7 +191,6 @@ export function ContactsPicker({ visible, onClose, onSelect }: Props) {
           nextState === "active" &&
           status === "denied"
         ) {
-          // User may have granted permission in Settings — re-attempt
           setStatus("idle");
           await loadContacts();
         }
@@ -152,15 +201,64 @@ export function ContactsPicker({ visible, onClose, onSelect }: Props) {
     return () => subscription.remove();
   }, [visible, status, loadContacts]);
 
-  const filtered = query.trim()
-    ? contacts.filter(
-        (c) =>
-          c.name.toLowerCase().includes(query.toLowerCase()) ||
-          c.phone.includes(query.replace(/\D/g, ""))
-      )
-    : contacts;
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const qDigits = query.replace(/\D/g, "");
+    if (!q) return contacts;
+    return contacts.filter(
+      (c) =>
+        c.name.toLowerCase().includes(q) ||
+        (qDigits && c.phone.includes(qDigits))
+    );
+  }, [contacts, query]);
+
+  const sections = useMemo(() => {
+    const onGiftly = filtered.filter((c) => !!c.giftlyUserId);
+    const others = filtered.filter((c) => !c.giftlyUserId);
+    const out: { title: string; data: ContactResult[] }[] = [];
+    if (onGiftly.length > 0) out.push({ title: "On Giftly", data: onGiftly });
+    if (others.length > 0) out.push({ title: "From your contacts", data: others });
+    return out;
+  }, [filtered]);
 
   if (Platform.OS === "web") return null;
+
+  const renderItem = ({ item }: { item: ContactResult }) => {
+    const avatarColor = getAvatarColor(item.name);
+    const isGiftly = !!item.giftlyUserId;
+    const photo = item.giftlyPhoto || item.photoUri;
+    return (
+      <TouchableOpacity
+        style={styles.row}
+        onPress={() => {
+          onSelect(item.name, formatDisplay(item.phone));
+          onClose();
+        }}
+        activeOpacity={0.75}
+      >
+        {photo ? (
+          <Image source={{ uri: photo }} style={styles.avatar} />
+        ) : (
+          <View style={[styles.avatar, styles.avatarPlaceholder, { backgroundColor: avatarColor + "22" }]}>
+            <Text style={[styles.avatarText, { color: avatarColor }]}>{item.initials}</Text>
+          </View>
+        )}
+        <View style={{ flex: 1 }}>
+          <View style={styles.nameRow}>
+            <Text style={styles.contactName} numberOfLines={1}>{item.name}</Text>
+            {isGiftly && (
+              <View style={styles.giftlyBadge}>
+                <Ionicons name="gift" size={10} color={Colors.primary} />
+                <Text style={styles.giftlyBadgeText}>Giftly</Text>
+              </View>
+            )}
+          </View>
+          <Text style={styles.contactPhone}>{formatDisplay(item.phone)}</Text>
+        </View>
+        <Ionicons name="chevron-forward" size={18} color={Colors.light.border} />
+      </TouchableOpacity>
+    );
+  };
 
   return (
     <Modal
@@ -170,10 +268,8 @@ export function ContactsPicker({ visible, onClose, onSelect }: Props) {
       onRequestClose={onClose}
     >
       <View style={styles.sheet}>
-        {/* Handle */}
         <View style={styles.handle} />
 
-        {/* Header */}
         <View style={styles.header}>
           <Text style={styles.title}>Choose a Contact</Text>
           <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
@@ -181,7 +277,6 @@ export function ContactsPicker({ visible, onClose, onSelect }: Props) {
           </TouchableOpacity>
         </View>
 
-        {/* Search */}
         {status === "ready" && (
           <View style={styles.searchBar}>
             <Ionicons name="search" size={17} color={Colors.light.textMuted} />
@@ -197,7 +292,6 @@ export function ContactsPicker({ visible, onClose, onSelect }: Props) {
           </View>
         )}
 
-        {/* States */}
         {status === "loading" && (
           <View style={styles.center}>
             <ActivityIndicator size="large" color={Colors.primary} />
@@ -220,7 +314,7 @@ export function ContactsPicker({ visible, onClose, onSelect }: Props) {
           </View>
         )}
 
-        {status === "ready" && filtered.length === 0 && (
+        {status === "ready" && sections.length === 0 && (
           <View style={styles.center}>
             <Text style={styles.hint}>
               {query ? "No contacts match your search." : "No contacts with phone numbers found."}
@@ -228,39 +322,20 @@ export function ContactsPicker({ visible, onClose, onSelect }: Props) {
           </View>
         )}
 
-        {status === "ready" && filtered.length > 0 && (
-          <FlatList
-            data={filtered}
+        {status === "ready" && sections.length > 0 && (
+          <SectionList
+            sections={sections}
             keyExtractor={(item) => item.id}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
             contentContainerStyle={{ paddingBottom: 40 }}
-            renderItem={({ item }) => {
-              const avatarColor = getAvatarColor(item.name);
-              return (
-              <TouchableOpacity
-                style={styles.row}
-                onPress={() => {
-                  onSelect(item.name, formatDisplay(item.phone));
-                  onClose();
-                }}
-                activeOpacity={0.75}
-              >
-                {item.photoUri ? (
-                  <Image source={{ uri: item.photoUri }} style={styles.avatar} />
-                ) : (
-                  <View style={[styles.avatar, { backgroundColor: avatarColor + "22" }]}>
-                    <Text style={[styles.avatarText, { color: avatarColor }]}>{item.initials}</Text>
-                  </View>
-                )}
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.contactName}>{item.name}</Text>
-                  <Text style={styles.contactPhone}>{formatDisplay(item.phone)}</Text>
-                </View>
-                <Ionicons name="chevron-forward" size={18} color={Colors.light.border} />
-              </TouchableOpacity>
-              );
-            }}
+            stickySectionHeadersEnabled={false}
+            renderSectionHeader={({ section: { title } }) => (
+              <View style={styles.sectionHeader}>
+                <Text style={styles.sectionHeaderText}>{title}</Text>
+              </View>
+            )}
+            renderItem={renderItem}
           />
         )}
       </View>
@@ -370,6 +445,19 @@ const styles = StyleSheet.create({
     fontFamily: "Inter_600SemiBold",
     color: "#fff",
   },
+  sectionHeader: {
+    paddingHorizontal: 20,
+    paddingTop: 18,
+    paddingBottom: 8,
+    backgroundColor: Colors.light.background,
+  },
+  sectionHeaderText: {
+    fontSize: 12,
+    fontFamily: "Inter_700Bold",
+    color: Colors.light.textSecondary,
+    textTransform: "uppercase",
+    letterSpacing: 0.6,
+  },
   row: {
     flexDirection: "row",
     alignItems: "center",
@@ -383,6 +471,8 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 22,
+  },
+  avatarPlaceholder: {
     alignItems: "center",
     justifyContent: "center",
   },
@@ -390,11 +480,34 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontFamily: "Inter_700Bold",
   },
+  nameRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginBottom: 2,
+  },
   contactName: {
+    flexShrink: 1,
     fontSize: 15,
     fontFamily: "Inter_600SemiBold",
     color: Colors.light.text,
-    marginBottom: 2,
+  },
+  giftlyBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 3,
+    backgroundColor: Colors.primary + "14",
+    borderWidth: 1,
+    borderColor: Colors.primary + "33",
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 9,
+  },
+  giftlyBadgeText: {
+    fontSize: 10,
+    fontFamily: "Inter_700Bold",
+    color: Colors.primary,
+    letterSpacing: 0.3,
   },
   contactPhone: {
     fontSize: 13,

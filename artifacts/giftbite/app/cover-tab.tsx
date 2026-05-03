@@ -75,6 +75,7 @@ export default function CoverTabScreen() {
   const [lookingUp, setLookingUp] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [showContacts, setShowContacts] = useState(false);
+  const [showManualEntry, setShowManualEntry] = useState(Platform.OS === "web");
 
   const topPad = insets.top + (Platform.OS === "web" ? 67 : 0);
 
@@ -481,36 +482,54 @@ export default function CoverTabScreen() {
 
             <View style={styles.recipientHeader}>
               <Text style={styles.stepLabel}>Who are you covering?</Text>
-              {Platform.OS !== "web" && (
+            </View>
+
+            {Platform.OS !== "web" && (
+              <View style={{ paddingHorizontal: 20, paddingTop: 4 }}>
                 <TouchableOpacity
-                  style={styles.contactsBtn}
+                  style={styles.chooseRecipientBtn}
                   onPress={() => {
                     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
                     setShowContacts(true);
                   }}
+                  activeOpacity={0.9}
                 >
-                  <Ionicons name="people-outline" size={16} color={Colors.primary} />
-                  <Text style={styles.contactsBtnText}>Contacts</Text>
+                  <Ionicons name="people" size={20} color="#fff" />
+                  <Text style={styles.chooseRecipientBtnText}>
+                    {recipientPhone ? "Choose a different recipient" : "Choose recipient"}
+                  </Text>
+                  <Ionicons name="chevron-forward" size={18} color="#fff" />
                 </TouchableOpacity>
-              )}
-            </View>
 
-            <View style={styles.section}>
-              <Text style={styles.inputLabel}>Their phone number *</Text>
-              <View style={styles.phoneRow}>
-                <Text style={styles.countryCode}>+1</Text>
-                <TextInput
-                  style={styles.phoneInput}
-                  value={recipientPhone}
-                  onChangeText={(t) => setRecipientPhone(formatPhone(t))}
-                  placeholder="(555) 000-0000"
-                  placeholderTextColor={Colors.light.textMuted}
-                  keyboardType="phone-pad"
-                  maxLength={14}
-                  autoFocus
-                />
+                {!showManualEntry && !recipientPhone && (
+                  <TouchableOpacity
+                    style={styles.manualToggle}
+                    onPress={() => setShowManualEntry(true)}
+                    activeOpacity={0.7}
+                  >
+                    <Text style={styles.manualToggleText}>Enter number manually</Text>
+                  </TouchableOpacity>
+                )}
               </View>
-            </View>
+            )}
+
+            {(showManualEntry || recipientPhone || Platform.OS === "web") && (
+              <View style={styles.section}>
+                <Text style={styles.inputLabel}>Their phone number *</Text>
+                <View style={styles.phoneRow}>
+                  <Text style={styles.countryCode}>+1</Text>
+                  <TextInput
+                    style={styles.phoneInput}
+                    value={recipientPhone}
+                    onChangeText={(t) => setRecipientPhone(formatPhone(t))}
+                    placeholder="(555) 000-0000"
+                    placeholderTextColor={Colors.light.textMuted}
+                    keyboardType="phone-pad"
+                    maxLength={14}
+                  />
+                </View>
+              </View>
+            )}
 
             <View style={styles.section}>
               <Text style={styles.inputLabel}>Their name (optional)</Text>
@@ -1042,6 +1061,38 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontFamily: "Inter_600SemiBold",
     color: Colors.primary,
+  },
+  chooseRecipientBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    backgroundColor: Colors.primary,
+    borderRadius: 14,
+    paddingHorizontal: 18,
+    paddingVertical: 16,
+    shadowColor: Colors.primary,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.18,
+    shadowRadius: 8,
+    elevation: 3,
+  },
+  chooseRecipientBtnText: {
+    flex: 1,
+    fontSize: 16,
+    fontFamily: "Inter_700Bold",
+    color: "#fff",
+  },
+  manualToggle: {
+    alignSelf: "center",
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    marginTop: 4,
+  },
+  manualToggleText: {
+    fontSize: 13,
+    fontFamily: "Inter_500Medium",
+    color: Colors.light.textSecondary,
+    textDecorationLine: "underline",
   },
   section: {
     paddingHorizontal: 20,

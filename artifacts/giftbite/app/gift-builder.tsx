@@ -36,6 +36,7 @@ export default function GiftBuilderScreen() {
   const [showContacts, setShowContacts] = useState(false);
   const [recipientProfile, setRecipientProfile] = useState<PublicProfile | null>(null);
   const [profileLoading, setProfileLoading] = useState(false);
+  const [showManualEntry, setShowManualEntry] = useState(Platform.OS === "web");
 
   React.useEffect(() => {
     if (cartRestaurantId) {
@@ -211,33 +212,48 @@ export default function GiftBuilderScreen() {
           <Text style={styles.sectionTitle}>Who is this for?</Text>
           {Platform.OS !== "web" && (
             <TouchableOpacity
-              style={styles.contactsBtnFull}
+              style={styles.chooseRecipientBtn}
               onPress={() => {
                 Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
                 setShowContacts(true);
               }}
-              activeOpacity={0.85}
+              activeOpacity={0.9}
             >
-              <Ionicons name="people" size={20} color={Colors.primary} />
-              <Text style={styles.contactsBtnFullText}>Pick from Contacts</Text>
-              <Ionicons name="chevron-forward" size={18} color={Colors.primary} />
+              <Ionicons name="people" size={20} color="#fff" />
+              <Text style={styles.chooseRecipientBtnText}>
+                {recipientPhone ? "Choose a different recipient" : "Choose recipient"}
+              </Text>
+              <Ionicons name="chevron-forward" size={18} color="#fff" />
             </TouchableOpacity>
           )}
-          <View style={styles.inputGroup}>
-            <Text style={styles.inputLabel}>Recipient's Phone *</Text>
-            <View style={styles.phoneRow}>
-              <Text style={styles.countryCode}>+1</Text>
-              <TextInput
-                style={styles.input}
-                value={recipientPhone}
-                onChangeText={(t) => setRecipientPhone(formatPhone(t))}
-                placeholder="(555) 000-0000"
-                placeholderTextColor={Colors.light.textMuted}
-                keyboardType="phone-pad"
-                maxLength={14}
-              />
+
+          {Platform.OS !== "web" && !showManualEntry && !recipientPhone && (
+            <TouchableOpacity
+              style={styles.manualToggle}
+              onPress={() => setShowManualEntry(true)}
+              activeOpacity={0.7}
+            >
+              <Text style={styles.manualToggleText}>Enter number manually</Text>
+            </TouchableOpacity>
+          )}
+
+          {(showManualEntry || recipientPhone || Platform.OS === "web") && (
+            <View style={styles.inputGroup}>
+              <Text style={styles.inputLabel}>Recipient's Phone *</Text>
+              <View style={styles.phoneRow}>
+                <Text style={styles.countryCode}>+1</Text>
+                <TextInput
+                  style={styles.input}
+                  value={recipientPhone}
+                  onChangeText={(t) => setRecipientPhone(formatPhone(t))}
+                  placeholder="(555) 000-0000"
+                  placeholderTextColor={Colors.light.textMuted}
+                  keyboardType="phone-pad"
+                  maxLength={14}
+                />
+              </View>
             </View>
-          </View>
+          )}
           {/* Recipient public-profile panel */}
           {profileLoading && (
             <View style={styles.profilePanel}>
@@ -552,6 +568,40 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontFamily: "Inter_600SemiBold",
     color: Colors.primary,
+  },
+  chooseRecipientBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    backgroundColor: Colors.primary,
+    borderRadius: 14,
+    paddingHorizontal: 18,
+    paddingVertical: 16,
+    marginTop: 14,
+    marginBottom: 6,
+    shadowColor: Colors.primary,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.18,
+    shadowRadius: 8,
+    elevation: 3,
+  },
+  chooseRecipientBtnText: {
+    flex: 1,
+    fontSize: 16,
+    fontFamily: "Inter_700Bold",
+    color: "#fff",
+  },
+  manualToggle: {
+    alignSelf: "center",
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    marginBottom: 6,
+  },
+  manualToggleText: {
+    fontSize: 13,
+    fontFamily: "Inter_500Medium",
+    color: Colors.light.textSecondary,
+    textDecorationLine: "underline",
   },
   cartItem: {
     flexDirection: "row",

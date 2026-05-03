@@ -178,6 +178,50 @@ router.delete("/users/me/favorites/menu-items/:id", requireAuth, async (req, res
   res.json({ ok: true });
 });
 
+// ---- Batch lookup: which phone numbers correspond to existing Giftly users ----
+// Used by the contacts picker to surface "On Giftly" matches at the top.
+// Returns minimal public info (name, photo, initials-friendly fields) — never
+// emails, birthdays, gender, or preferences. Limited to 1000 phones per request.
+const batchLookupSchema = z.object({
+  phones: z.array(z.string().min(4).max(20)).max(1000),
+});
+
+router.post("/users/by-phones/lookup", requireAuth, async (req, res) => {
+  const parsed = batchLookupSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: "Invalid input", details: parsed.error.issues });
+    return;
+  }
+  const phones = Array.from(new Set(
+    parsed.data.phones
+      .map((p) => p.trim())
+      .filter((p) => p.startsWith("+") && p.length >= 8)
+  ));
+  if (phones.length === 0) {
+    res.json({ matches: [] });
+    return;
+  }
+
+  const rows = await db
+    .select({
+      id: usersTable.id,
+      name: usersTable.name,
+      phone: usersTable.phone,
+      profilePhoto: usersTable.profilePhoto,
+    })
+    .from(usersTable)
+    .where(inArray(usersTable.phone, phones));
+
+  res.json({
+    matches: rows.map((r: { id: string; name: string; phone: string; profilePhoto: string | null }) => ({
+      id: r.id,
+      phone: r.phone,
+      name: r.name,
+      profilePhoto: r.profilePhoto,
+    })),
+  });
+});
+
 // ---- Public profile lookup for gift senders ----
 // Returns ONLY fields the recipient marked visible. Never email/birthday/gender/phone.
 // When favoritesVisible=false the recipient has explicitly hidden their preferences;
