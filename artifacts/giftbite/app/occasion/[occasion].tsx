@@ -54,7 +54,7 @@ interface OccasionRestaurant {
 
 export default function OccasionScreen() {
   const insets = useSafeAreaInsets();
-  const { apiGet, lastLocation } = useApp();
+  const { apiGet, lastLocation, token } = useApp();
   const params = useLocalSearchParams<{ occasion: string }>();
   const slug = String(params.occasion || "").toLowerCase();
   const occasion = getOccasion(slug);
@@ -68,8 +68,9 @@ export default function OccasionScreen() {
   const qs = queryParams.toString();
 
   const { data, isLoading, refetch, error } = useQuery({
-    queryKey: ["occasion", slug, lastLocation?.lat, lastLocation?.lng],
-    enabled: !!occasion,
+    queryKey: ["occasion", slug, lastLocation?.lat, lastLocation?.lng, token],
+    enabled: !!occasion && !!token,
+    retry: false,
     queryFn: () =>
       apiGet(`/occasions/${encodeURIComponent(slug)}/recommendations${qs ? "?" + qs : ""}`),
   });
@@ -135,7 +136,21 @@ export default function OccasionScreen() {
         }
         showsVerticalScrollIndicator={false}
       >
-        {isLoading ? (
+        {!token ? (
+          <View style={styles.emptyState}>
+            <Ionicons name="lock-closed-outline" size={40} color={Colors.light.textMuted} />
+            <Text style={styles.emptyTitle}>Sign in to see recommendations</Text>
+            <Text style={styles.emptySubtitle}>
+              We curate dishes and restaurants based on your location once you sign in.
+            </Text>
+            <TouchableOpacity
+              style={[styles.primaryBtn, { backgroundColor: tint }]}
+              onPress={() => router.replace("/(auth)/login")}
+            >
+              <Text style={[styles.primaryBtnText, { color: "#fff" }]}>Sign in</Text>
+            </TouchableOpacity>
+          </View>
+        ) : isLoading ? (
           <ActivityIndicator color={tint} style={{ padding: 40 }} />
         ) : error ? (
           <View style={styles.emptyState}>
