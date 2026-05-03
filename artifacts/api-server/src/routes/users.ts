@@ -13,19 +13,17 @@ import { requireAuth } from "../lib/auth";
 
 const router = Router();
 
-const DIETARY_OPTIONS = [
-  "vegetarian", "vegan", "pescatarian", "halal", "kosher",
-  "gluten-free", "dairy-free", "keto", "low-carb", "none",
-] as const;
-
-const ALLERGY_OPTIONS = [
-  "peanuts", "tree_nuts", "shellfish", "dairy", "eggs",
-  "soy", "wheat", "sesame", "fish",
-] as const;
+type UserRow = typeof usersTable.$inferSelect;
+type RestaurantRow = typeof restaurantsTable.$inferSelect;
+type MenuItemRow = typeof menuItemsTable.$inferSelect;
 
 const GENDER_OPTIONS = ["male", "female", "non_binary", "prefer_not_to_say"] as const;
 
-function serializeUser(user: any) {
+function getReqUser(req: import("express").Request): UserRow {
+  return (req as unknown as { user: UserRow }).user;
+}
+
+function serializeUser(user: UserRow) {
   return {
     id: user.id,
     name: user.name,
@@ -45,8 +43,7 @@ function serializeUser(user: any) {
 }
 
 router.get("/users/me", requireAuth, async (req, res) => {
-  const user = (req as any).user;
-  res.json(serializeUser(user));
+  res.json(serializeUser(getReqUser(req)));
 });
 
 const updateUserSchema = z.object({
@@ -63,16 +60,21 @@ const updateUserSchema = z.object({
   favoritesVisible: z.boolean().optional(),
 });
 
+type UpdateUserInput = z.infer<typeof updateUserSchema>;
+
 router.patch("/users/me", requireAuth, async (req, res) => {
-  const user = (req as any).user;
+  const user = getReqUser(req);
   const parsed = updateUserSchema.safeParse(req.body);
   if (!parsed.success) {
-    return res.status(400).json({ error: "Invalid input", details: parsed.error.issues });
+    res.status(400).json({ error: "Invalid input", details: parsed.error.issues });
+    return;
   }
 
-  const updates: any = { updatedAt: new Date() };
-  for (const [key, value] of Object.entries(parsed.data)) {
-    if (value !== undefined) updates[key] = value;
+  const updates: Partial<UpdateUserInput> & { updatedAt: Date } = { updatedAt: new Date() };
+  for (const [key, value] of Object.entries(parsed.data) as [keyof UpdateUserInput, UpdateUserInput[keyof UpdateUserInput]][]) {
+    if (value !== undefined) {
+      (updates as Record<string, unknown>)[key] = value;
+    }
   }
 
   await db.update(usersTable).set(updates).where(eq(usersTable.id, user.id));
@@ -83,7 +85,7 @@ router.patch("/users/me", requireAuth, async (req, res) => {
 // ---- Favorites ----
 
 router.get("/users/me/favorites", requireAuth, async (req, res) => {
-  const user = (req as any).user;
+  const user = getReqUser(req);
 
   const favRestRows = await db
     .select({ restaurantId: userFavoriteRestaurantsTable.restaurantId })
@@ -100,10 +102,10 @@ router.get("/users/me/favorites", requireAuth, async (req, res) => {
   const [restaurants, menuItems] = await Promise.all([
     restaurantIds.length
       ? db.select().from(restaurantsTable).where(inArray(restaurantsTable.id, restaurantIds))
-      : Promise.resolve([] as any[]),
+      : Promise.resolve<RestaurantRow[]>([]),
     menuItemIds.length
       ? db.select().from(menuItemsTable).where(inArray(menuItemsTable.id, menuItemIds))
-      : Promise.resolve([] as any[]),
+      : Promise.resolve<MenuItemRow[]>([]),
   ]);
 
   res.json({
@@ -123,10 +125,13 @@ router.get("/users/me/favorites", requireAuth, async (req, res) => {
 });
 
 router.post("/users/me/favorites/restaurants/:id", requireAuth, async (req, res) => {
-  const user = (req as any).user;
+  const user = getReqUser(req);
   const { id } = req.params;
   const [restaurant] = await db.select({ id: restaurantsTable.id }).from(restaurantsTable).where(eq(restaurantsTable.id, id)).limit(1);
-  if (!restaurant) return res.status(404).json({ error: "Restaurant not found" });
+  if (!restaurant) {
+    res.status(404).json({ error: "Restaurant not found" });
+    return;
+  }
 
   await db
     .insert(userFavoriteRestaurantsTable)
@@ -136,7 +141,7 @@ router.post("/users/me/favorites/restaurants/:id", requireAuth, async (req, res)
 });
 
 router.delete("/users/me/favorites/restaurants/:id", requireAuth, async (req, res) => {
-  const user = (req as any).user;
+  const user = getReqUser(req);
   const { id } = req.params;
   await db
     .delete(userFavoriteRestaurantsTable)
@@ -148,10 +153,13 @@ router.delete("/users/me/favorites/restaurants/:id", requireAuth, async (req, re
 });
 
 router.post("/users/me/favorites/menu-items/:id", requireAuth, async (req, res) => {
-  const user = (req as any).user;
+  const user = getReqUser(req);
   const { id } = req.params;
   const [item] = await db.select({ id: menuItemsTable.id }).from(menuItemsTable).where(eq(menuItemsTable.id, id)).limit(1);
-  if (!item) return res.status(404).json({ error: "Menu item not found" });
+  if (!item) {
+    res.status(404).json({ error: "Menu item not found" });
+    return;
+  }
 
   await db
     .insert(userFavoriteMenuItemsTable)
@@ -161,7 +169,7 @@ router.post("/users/me/favorites/menu-items/:id", requireAuth, async (req, res) 
 });
 
 router.delete("/users/me/favorites/menu-items/:id", requireAuth, async (req, res) => {
-  const user = (req as any).user;
+  const user = getReqUser(req);
   const { id } = req.params;
   await db
     .delete(userFavoriteMenuItemsTable)
@@ -174,23 +182,28 @@ router.delete("/users/me/favorites/menu-items/:id", requireAuth, async (req, res
 
 // ---- Public profile lookup for gift senders ----
 // Returns ONLY fields the recipient marked visible. Never email/birthday/gender/phone.
+// When favoritesVisible=false the recipient has explicitly hidden their preferences;
+// we honor that fully — only returning name and existence — to match the visibility contract.
 router.get("/users/by-phone/:phone/public-profile", requireAuth, async (req, res) => {
   const phone = String(req.params.phone || "").trim();
   if (!phone.startsWith("+") || phone.length < 8) {
-    return res.status(400).json({ error: "Invalid phone format (E.164 expected)" });
+    res.status(400).json({ error: "Invalid phone format (E.164 expected)" });
+    return;
   }
 
   const [target] = await db.select().from(usersTable).where(eq(usersTable.phone, phone)).limit(1);
-  if (!target) return res.json({ exists: false });
+  if (!target) {
+    res.json({ exists: false });
+    return;
+  }
 
   if (target.favoritesVisible === false) {
-    // Favorites/dietary/location are hidden, but allergies always ship for safety.
-    return res.json({
+    res.json({
       exists: true,
       sharingEnabled: false,
       name: target.name,
-      allergies: target.allergies || [],
     });
+    return;
   }
 
   const [favRestRows, favItemRows] = await Promise.all([
@@ -208,10 +221,10 @@ router.get("/users/by-phone/:phone/public-profile", requireAuth, async (req, res
   const [restaurants, menuItems] = await Promise.all([
     restaurantIds.length
       ? db.select().from(restaurantsTable).where(inArray(restaurantsTable.id, restaurantIds))
-      : Promise.resolve([] as any[]),
+      : Promise.resolve<RestaurantRow[]>([]),
     menuItemIds.length
       ? db.select().from(menuItemsTable).where(inArray(menuItemsTable.id, menuItemIds))
-      : Promise.resolve([] as any[]),
+      : Promise.resolve<MenuItemRow[]>([]),
   ]);
 
   res.json({

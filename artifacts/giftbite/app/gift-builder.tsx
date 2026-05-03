@@ -32,7 +32,7 @@ export default function GiftBuilderScreen() {
   const [message, setMessage] = useState("");
   const [occasion, setOccasion] = useState("");
   const [loading, setLoading] = useState(false);
-  const [restaurantData, setRestaurantData] = useState<any>(null);
+  const [restaurantData, setRestaurantData] = useState<{ restaurant?: { id: string; name: string } } | null>(null);
   const [showContacts, setShowContacts] = useState(false);
   const [recipientProfile, setRecipientProfile] = useState<PublicProfile | null>(null);
   const [profileLoading, setProfileLoading] = useState(false);
@@ -116,8 +116,9 @@ export default function GiftBuilderScreen() {
       const result = await apiPost("/gifts", giftData);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       router.replace({ pathname: "/checkout", params: { giftId: result.gift?.id } });
-    } catch (e: any) {
-      Alert.alert("Error", e.message || "Failed to create gift");
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "Failed to create gift";
+      Alert.alert("Error", msg);
     } finally {
       setLoading(false);
     }
@@ -253,7 +254,6 @@ export default function GiftBuilderScreen() {
                 </Text>
               </View>
 
-              {/* Allergies are always shown, even if sharing disabled */}
               {recipientProfile.allergies && recipientProfile.allergies.length > 0 && (
                 <View style={styles.profileSection}>
                   <View style={styles.profileSectionLabel}>
@@ -283,9 +283,54 @@ export default function GiftBuilderScreen() {
                 </View>
               )}
 
+              {(() => {
+                // Prioritize favorite menu items from the current cart restaurant
+                const items = recipientProfile.favoriteMenuItems || [];
+                const sortedItems = cartRestaurantId
+                  ? [...items].sort((a, b) => {
+                      const aHere = a.restaurantId === cartRestaurantId ? 0 : 1;
+                      const bHere = b.restaurantId === cartRestaurantId ? 0 : 1;
+                      return aHere - bHere;
+                    })
+                  : items;
+                return sortedItems.length > 0 && (
+                  <View style={styles.profileSection}>
+                    <Text style={styles.profileSectionLabelText}>★ Favorite dishes{cartRestaurantId ? " (from this menu first)" : ""}</Text>
+                    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingTop: 4 }}>
+                      {sortedItems.map((m) => {
+                        const here = m.restaurantId === cartRestaurantId;
+                        return (
+                          <TouchableOpacity
+                            key={m.id}
+                            style={[styles.favCard, here && styles.favCardHighlight]}
+                            onPress={() => router.push({ pathname: "/item/[id]", params: { id: m.id, restaurantId: m.restaurantId } })}
+                            activeOpacity={0.85}
+                          >
+                            {here && <View style={styles.favCardBadge}><Text style={styles.favCardBadgeText}>On menu</Text></View>}
+                            {m.photo && <Image source={{ uri: m.photo }} style={styles.favCardImg} />}
+                            <Text style={styles.favCardTitle} numberOfLines={1}>{m.name}</Text>
+                            <Text style={styles.favCardSub}>${m.price.toFixed(2)}</Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </ScrollView>
+                  </View>
+                );
+              })()}
+
               {recipientProfile.favoriteRestaurants && recipientProfile.favoriteRestaurants.length > 0 && (
                 <View style={styles.profileSection}>
-                  <Text style={styles.profileSectionLabelText}>★ Favorite restaurants</Text>
+                  <View style={styles.favRestaurantsHeader}>
+                    <Text style={styles.profileSectionLabelText}>★ Favorite restaurants</Text>
+                    <TouchableOpacity
+                      onPress={() => router.push({ pathname: "/restaurant/[id]", params: { id: recipientProfile.favoriteRestaurants![0].id } })}
+                      style={styles.browseFavBtn}
+                      activeOpacity={0.7}
+                    >
+                      <Text style={styles.browseFavBtnText}>Browse</Text>
+                      <Ionicons name="chevron-forward" size={14} color={Colors.primary} />
+                    </TouchableOpacity>
+                  </View>
                   <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingTop: 4 }}>
                     {recipientProfile.favoriteRestaurants.map((r) => (
                       <TouchableOpacity
@@ -303,29 +348,9 @@ export default function GiftBuilderScreen() {
                 </View>
               )}
 
-              {recipientProfile.favoriteMenuItems && recipientProfile.favoriteMenuItems.length > 0 && (
-                <View style={styles.profileSection}>
-                  <Text style={styles.profileSectionLabelText}>★ Favorite dishes</Text>
-                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingTop: 4 }}>
-                    {recipientProfile.favoriteMenuItems.map((m) => (
-                      <TouchableOpacity
-                        key={m.id}
-                        style={styles.favCard}
-                        onPress={() => router.push({ pathname: "/item/[id]", params: { id: m.id, restaurantId: m.restaurantId } })}
-                        activeOpacity={0.85}
-                      >
-                        {m.photo && <Image source={{ uri: m.photo }} style={styles.favCardImg} />}
-                        <Text style={styles.favCardTitle} numberOfLines={1}>{m.name}</Text>
-                        <Text style={styles.favCardSub}>${m.price.toFixed(2)}</Text>
-                      </TouchableOpacity>
-                    ))}
-                  </ScrollView>
-                </View>
-              )}
-
               {recipientProfile.sharingEnabled === false && (
                 <Text style={styles.profilePanelHint}>
-                  This person hasn't shared their favorites publicly — but their allergies are always shown for safety.
+                  This person hasn't shared their favorites or preferences publicly. Pick something thoughtful!
                 </Text>
               )}
 
@@ -742,9 +767,21 @@ const styles = StyleSheet.create({
     borderWidth: 1, borderColor: Colors.light.border,
     padding: 8,
   },
+  favCardHighlight: { borderColor: Colors.primary, borderWidth: 2 },
+  favCardBadge: {
+    position: "absolute", top: 6, right: 6, zIndex: 2,
+    backgroundColor: Colors.primary, borderRadius: 8,
+    paddingHorizontal: 6, paddingVertical: 2,
+  },
+  favCardBadgeText: { color: "#fff", fontSize: 9, fontFamily: "Inter_700Bold", textTransform: "uppercase", letterSpacing: 0.4 },
   favCardImg: { width: "100%", height: 70, borderRadius: 8, marginBottom: 6 },
   favCardTitle: { fontSize: 13, fontFamily: "Inter_600SemiBold", color: Colors.light.text },
   favCardSub: { fontSize: 11, fontFamily: "Inter_400Regular", color: Colors.light.textMuted, marginTop: 2 },
+  favRestaurantsHeader: {
+    flexDirection: "row", alignItems: "center", justifyContent: "space-between",
+  },
+  browseFavBtn: { flexDirection: "row", alignItems: "center", gap: 2, paddingVertical: 4, paddingHorizontal: 6 },
+  browseFavBtnText: { fontSize: 12, fontFamily: "Inter_600SemiBold", color: Colors.primary },
   empty: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12, paddingTop: 80 },
   emptyTitle: { fontSize: 22, fontFamily: "Inter_700Bold", color: Colors.light.text },
   emptySubtitle: { fontSize: 15, fontFamily: "Inter_400Regular", color: Colors.light.textSecondary },

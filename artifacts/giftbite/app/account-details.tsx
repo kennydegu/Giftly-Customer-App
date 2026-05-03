@@ -3,7 +3,7 @@ import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput,
   Platform, Alert, ActivityIndicator, Switch,
 } from "react-native";
-import { router, Stack } from "expo-router";
+import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { Colors } from "@/constants/colors";
@@ -54,9 +54,24 @@ function Chip({ label, active, onPress }: { label: string; active: boolean; onPr
   );
 }
 
+type UpdateUserPayload = {
+  email: string | null;
+  country: string | null;
+  city: string | null;
+  gender: string | null;
+  birthday: string | null;
+  dietaryPreferences: string[];
+  allergies: string[];
+  favoritesVisible: boolean;
+  name?: string;
+};
+
 export default function AccountDetailsScreen() {
   const insets = useSafeAreaInsets();
   const { user, updateUser } = useApp();
+  const params = useLocalSearchParams<{ focus?: string }>();
+  const privacyRef = React.useRef<View>(null);
+  const scrollRef = React.useRef<ScrollView>(null);
   const topPad = insets.top + (Platform.OS === "web" ? 67 : 12);
   const bottomPad = insets.bottom + (Platform.OS === "web" ? 34 : 24);
 
@@ -114,7 +129,7 @@ export default function AccountDetailsScreen() {
 
     setSaving(true);
     try {
-      const payload: any = {
+      const payload: UpdateUserPayload = {
         email: email.trim() || null,
         country: country.trim() || null,
         city: city.trim() || null,
@@ -131,8 +146,9 @@ export default function AccountDetailsScreen() {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       Alert.alert("Saved", "Your account details are up to date.");
       router.back();
-    } catch (e: any) {
-      Alert.alert("Couldn't save", e.message || "Please try again.");
+    } catch (e) {
+      const message = e instanceof Error ? e.message : "Please try again.";
+      Alert.alert("Couldn't save", message);
     } finally {
       setSaving(false);
     }
@@ -150,6 +166,7 @@ export default function AccountDetailsScreen() {
       </View>
 
       <ScrollView
+        ref={scrollRef}
         style={{ flex: 1 }}
         contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: bottomPad + 100 }}
         showsVerticalScrollIndicator={false}
@@ -179,7 +196,29 @@ export default function AccountDetailsScreen() {
             />
           </Field>
           <Field label="Phone (used to sign in)">
-            <Text style={styles.readonly}>{user.phone}</Text>
+            <View style={styles.phoneRow}>
+              <Text style={styles.readonly}>{user.phone}</Text>
+              <TouchableOpacity
+                onPress={() => {
+                  Alert.alert(
+                    "Verify a new number",
+                    "Sign out and sign in again with the new phone number. Your account will move once you verify the OTP sent to the new number.",
+                    [
+                      { text: "Cancel", style: "cancel" },
+                      {
+                        text: "Continue",
+                        onPress: () => router.push({ pathname: "/(auth)/login", params: { changeNumber: "1" } }),
+                      },
+                    ],
+                  );
+                }}
+                style={styles.verifyLink}
+                activeOpacity={0.7}
+              >
+                <Ionicons name="shield-checkmark-outline" size={14} color={Colors.primary} />
+                <Text style={styles.verifyLinkText}>Verify new number</Text>
+              </TouchableOpacity>
+            </View>
           </Field>
         </View>
 
@@ -278,7 +317,16 @@ export default function AccountDetailsScreen() {
 
         {/* Privacy */}
         <Text style={styles.sectionLabel}>Sharing</Text>
-        <View style={styles.card}>
+        <View
+          ref={privacyRef}
+          collapsable={false}
+          onLayout={(e) => {
+            if (params.focus === "privacy" && scrollRef.current) {
+              scrollRef.current.scrollTo({ y: e.nativeEvent.layout.y - 20, animated: true });
+            }
+          }}
+          style={styles.card}
+        >
           <View style={styles.toggleRow}>
             <View style={{ flex: 1 }}>
               <Text style={styles.toggleLabel}>Share favorites with gift-givers</Text>
@@ -362,6 +410,9 @@ const styles = StyleSheet.create({
   chipActive: { backgroundColor: Colors.primary, borderColor: Colors.primary },
   chipText: { fontSize: 13, fontFamily: "Inter_500Medium", color: Colors.light.textSecondary },
   chipTextActive: { color: "#fff" },
+  phoneRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 },
+  verifyLink: { flexDirection: "row", alignItems: "center", gap: 4, paddingVertical: 6, paddingHorizontal: 8 },
+  verifyLinkText: { fontSize: 13, fontFamily: "Inter_600SemiBold", color: Colors.primary },
   toggleRow: { flexDirection: "row", alignItems: "center", gap: 12 },
   toggleLabel: { fontSize: 15, fontFamily: "Inter_600SemiBold", color: Colors.light.text, marginBottom: 2 },
   cta: {

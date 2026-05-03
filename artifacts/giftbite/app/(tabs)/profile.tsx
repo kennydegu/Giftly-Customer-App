@@ -125,6 +125,15 @@ export default function ProfileScreen() {
             subtitle="Dishes & drinks you'd love to receive"
             onPress={() => router.push("/favorites/items")}
           />
+          <View style={styles.divider} />
+          <MenuItem
+            icon="lock-closed-outline"
+            label="Privacy & Sharing"
+            subtitle={user.favoritesVisible === false
+              ? "Favorites hidden from gift-givers"
+              : "Favorites visible to gift-givers"}
+            onPress={() => router.push({ pathname: "/account-details", params: { focus: "privacy" } })}
+          />
         </View>
       </View>
 

@@ -53,11 +53,30 @@ export interface LastLocation {
   lng: number;
 }
 
+export interface FavoriteRestaurant {
+  id: string;
+  name: string;
+  cuisineType?: string | null;
+  city?: string | null;
+  photos?: string[] | null;
+  priceRange?: string | null;
+  rating?: number | null;
+}
+
+export interface FavoriteMenuItem {
+  id: string;
+  name: string;
+  restaurantId: string;
+  price: number;
+  photo?: string | null;
+  category?: string | null;
+}
+
 export interface FavoritesState {
   restaurantIds: string[];
   menuItemIds: string[];
-  restaurants: any[];
-  menuItems: any[];
+  restaurants: FavoriteRestaurant[];
+  menuItems: FavoriteMenuItem[];
 }
 
 export interface PublicProfile {
