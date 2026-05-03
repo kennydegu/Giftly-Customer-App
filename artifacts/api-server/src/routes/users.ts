@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { Readable } from "stream";
 import { db } from "@workspace/db";
 import {
   usersTable,
@@ -7,11 +8,15 @@ import {
   restaurantsTable,
   menuItemsTable,
   giftsTable,
+  authTokensTable,
 } from "@workspace/db/schema";
 import { and, eq, inArray, desc } from "drizzle-orm";
 import { z } from "zod";
 import { requireAuth } from "../lib/auth";
 import { sendSms, isE164 } from "../lib/sms";
+import { ObjectStorageService, ObjectNotFoundError } from "../lib/objectStorage";
+
+const objectStorage = new ObjectStorageService();
 
 const router = Router();
 
@@ -94,6 +99,72 @@ router.patch("/users/me", requireAuth, async (req, res) => {
   await db.update(usersTable).set(updates).where(eq(usersTable.id, user.id));
   const [updated] = await db.select().from(usersTable).where(eq(usersTable.id, user.id)).limit(1);
   res.json(serializeUser(updated));
+});
+
+// ---- Profile photo upload ----
+// Mirrors the gifts thank-you upload pattern: hand the client a presigned PUT
+// URL plus the normalised /objects/... path it should later send back as
+// `profilePhoto` on PATCH /users/me.
+router.post("/users/me/photo-upload-url", requireAuth, async (req, res) => {
+  try {
+    const uploadURL = await objectStorage.getObjectEntityUploadURL();
+    const objectPath = objectStorage.normalizeObjectEntityPath(uploadURL);
+    res.json({ uploadURL, objectPath });
+  } catch (err) {
+    req.log.error({ err }, "Profile photo upload URL error");
+    res.status(500).json({ error: "Failed to generate upload URL" });
+  }
+});
+
+// Streams the signed-in user's profile photo. Accepts ?token=... so the
+// mobile <Image> component (which can't attach an Authorization header
+// reliably across platforms) can render it directly via this URL.
+router.get("/users/me/photo", async (req, res) => {
+  try {
+    const header = req.headers.authorization as string | undefined;
+    let token: string | null = null;
+    if (header && header.startsWith("Bearer ")) token = header.slice(7);
+    else if (typeof req.query.token === "string") token = req.query.token;
+    if (!token) {
+      res.status(401).json({ error: "Unauthorized" });
+      return;
+    }
+    const [authToken] = await db
+      .select()
+      .from(authTokensTable)
+      .where(eq(authTokensTable.token, token))
+      .limit(1);
+    if (!authToken || authToken.expiresAt < new Date()) {
+      res.status(401).json({ error: "Token expired or invalid" });
+      return;
+    }
+    const [user] = await db
+      .select()
+      .from(usersTable)
+      .where(eq(usersTable.id, authToken.userId))
+      .limit(1);
+    if (!user || !user.profilePhoto) {
+      res.status(404).json({ error: "No profile photo" });
+      return;
+    }
+    const file = await objectStorage.getObjectEntityFile(user.profilePhoto);
+    const response = await objectStorage.downloadObject(file);
+    res.status(response.status);
+    response.headers.forEach((value, key) => res.setHeader(key, value));
+    if (response.body) {
+      const nodeStream = Readable.fromWeb(response.body as ReadableStream<Uint8Array>);
+      nodeStream.pipe(res);
+    } else {
+      res.end();
+    }
+  } catch (err) {
+    if (err instanceof ObjectNotFoundError) {
+      res.status(404).json({ error: "Object not found" });
+      return;
+    }
+    req.log.error({ err }, "Profile photo serve error");
+    res.status(500).json({ error: "Internal server error" });
+  }
 });
 
 // ---- Favorites ----

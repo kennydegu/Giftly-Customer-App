@@ -30,22 +30,6 @@ const slides = [
     subtitle: "Stop sending gift cards that get forgotten in a drawer. With Giftly, you pick the actual dish — the spicy tuna roll they rave about, the birthday cake slice they deserve — and send it straight to their phone. They walk in, scan, and enjoy. Simple as that.",
     bg: Colors.light.background,
   },
-  {
-    id: "2",
-    icon: "qr-code-outline" as const,
-    iconColor: Colors.accent,
-    title: "They Redeem It Live",
-    subtitle: "Your recipient gets an SMS with a digital gift. They show the QR code at the restaurant — no cash, no hassle.",
-    bg: "#FFFDF5",
-  },
-  {
-    id: "3",
-    icon: "heart-outline" as const,
-    iconColor: Colors.primaryLight,
-    title: "Make Every Meal Memorable",
-    subtitle: "From birthday dinners to just-because moments, Giftly turns ordinary meals into extraordinary memories.",
-    bg: "#FFF7F5",
-  },
 ];
 
 export default function OnboardingScreen() {

@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import {
   View,
   Text,
@@ -7,6 +7,8 @@ import {
   TouchableOpacity,
   Platform,
   Alert,
+  Image,
+  ActivityIndicator,
 } from "react-native";
 import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -15,6 +17,11 @@ import { Ionicons } from "@expo/vector-icons";
 import { Colors } from "@/constants/colors";
 import { useApp } from "@/context/AppContext";
 import * as Haptics from "expo-haptics";
+import { pickAndUploadProfilePhoto } from "@/lib/profilePhotoUpload";
+
+const API_BASE = process.env.EXPO_PUBLIC_DOMAIN
+  ? `https://${process.env.EXPO_PUBLIC_DOMAIN}/api`
+  : "/api";
 
 function MenuItem({ icon, label, subtitle, onPress, danger = false }: {
   icon: string; label: string; subtitle?: string; onPress: () => void; danger?: boolean;
@@ -36,8 +43,36 @@ function MenuItem({ icon, label, subtitle, onPress, danger = false }: {
 export default function ProfileScreen() {
   const insets = useSafeAreaInsets();
   const tabBarHeight = useBottomTabBarHeight();
-  const { user, logout } = useApp();
+  const { user, token, logout, updateUser, apiPost } = useApp();
+  const [uploading, setUploading] = useState(false);
+  const [photoVersion, setPhotoVersion] = useState(0);
   const topPad = insets.top + (Platform.OS === "web" ? 67 : 0);
+
+  const handlePickPhoto = async () => {
+    if (uploading) return;
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    setUploading(true);
+    try {
+      const objectPath = await pickAndUploadProfilePhoto(apiPost, updateUser);
+      if (objectPath) {
+        // Cache-bust the <Image> so the new photo loads even when the
+        // /users/me/photo URL is otherwise identical.
+        setPhotoVersion((v) => v + 1);
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+      }
+    } catch (e: any) {
+      Alert.alert("Couldn't update photo", e?.message || "Please try again.");
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const photoUri =
+    user?.profilePhoto && token
+      ? `${API_BASE}/users/me/photo?token=${encodeURIComponent(token)}&v=${encodeURIComponent(
+          user.profilePhoto,
+        )}-${photoVersion}`
+      : null;
 
   if (!user) {
     return (
@@ -80,9 +115,30 @@ export default function ProfileScreen() {
     >
       {/* Header */}
       <View style={[styles.header, { paddingTop: topPad + 24 }]}>
-        <View style={styles.avatarLarge}>
-          <Ionicons name="person" size={36} color={Colors.primary} />
-        </View>
+        <TouchableOpacity
+          style={styles.avatarLarge}
+          activeOpacity={0.85}
+          onPress={handlePickPhoto}
+          disabled={uploading}
+          accessibilityLabel="Change profile photo"
+          accessibilityRole="button"
+        >
+          {photoUri ? (
+            <Image source={{ uri: photoUri }} style={styles.avatarImage} />
+          ) : (
+            <Ionicons name="person" size={36} color={Colors.primary} />
+          )}
+          {uploading && (
+            <View style={styles.avatarOverlay}>
+              <ActivityIndicator color="#fff" />
+            </View>
+          )}
+          {!uploading && (
+            <View style={styles.avatarBadge}>
+              <Ionicons name="camera" size={14} color="#fff" />
+            </View>
+          )}
+        </TouchableOpacity>
         <Text style={styles.userName}>{user.name || "Giftly User"}</Text>
         <Text style={styles.userPhone}>{user.phone}</Text>
         {user.email && <Text style={styles.userEmail}>{user.email}</Text>}
@@ -200,6 +256,31 @@ const styles = StyleSheet.create({
     marginBottom: 16,
     borderWidth: 2,
     borderColor: Colors.light.border,
+    overflow: "hidden",
+    position: "relative",
+  },
+  avatarImage: {
+    width: "100%",
+    height: "100%",
+  },
+  avatarOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: "rgba(0,0,0,0.35)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  avatarBadge: {
+    position: "absolute",
+    right: 2,
+    bottom: 2,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: Colors.primary,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 2,
+    borderColor: "#fff",
   },
   userName: {
     fontSize: 24,
