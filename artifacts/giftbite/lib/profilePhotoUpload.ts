@@ -1,10 +1,13 @@
 import * as ImagePicker from "expo-image-picker";
 
+export type PhotoSource = "library" | "camera";
+
 /**
  * Profile-photo upload helper used by the profile tab.
  *
  * Flow:
- *   1. Ask for media-library permission and launch the picker.
+ *   1. Ask for the appropriate permission (media library or camera) and
+ *      launch the picker / camera.
  *   2. Request a presigned PUT URL from POST /users/me/photo-upload-url.
  *   3. PUT the picked image binary directly to GCS.
  *   4. PATCH /users/me with `{ profilePhoto: objectPath }` via the supplied
@@ -16,16 +19,28 @@ import * as ImagePicker from "expo-image-picker";
 export async function pickAndUploadProfilePhoto(
   apiPost: (path: string, body: any) => Promise<any>,
   updateUser: (updates: { profilePhoto: string }) => Promise<void>,
+  source: PhotoSource = "library",
 ): Promise<string | null> {
-  const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-  if (!perm.granted) {
-    throw new Error("Photo library permission is required to set a profile photo.");
+  let picked: ImagePicker.ImagePickerResult;
+  if (source === "camera") {
+    const perm = await ImagePicker.requestCameraPermissionsAsync();
+    if (!perm.granted) {
+      throw new Error("Camera permission is required to take a profile photo.");
+    }
+    picked = await ImagePicker.launchCameraAsync({
+      mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      quality: 0.85,
+    });
+  } else {
+    const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!perm.granted) {
+      throw new Error("Photo library permission is required to set a profile photo.");
+    }
+    picked = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      quality: 0.85,
+    });
   }
-
-  const picked = await ImagePicker.launchImageLibraryAsync({
-    mediaTypes: ImagePicker.MediaTypeOptions.Images,
-    quality: 0.85,
-  });
   if (picked.canceled || !picked.assets?.[0]) {
     return null;
   }

@@ -9,6 +9,7 @@ import {
   Alert,
   Image,
   ActivityIndicator,
+  ActionSheetIOS,
 } from "react-native";
 import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -17,7 +18,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { Colors } from "@/constants/colors";
 import { useApp } from "@/context/AppContext";
 import * as Haptics from "expo-haptics";
-import { pickAndUploadProfilePhoto } from "@/lib/profilePhotoUpload";
+import { pickAndUploadProfilePhoto, type PhotoSource } from "@/lib/profilePhotoUpload";
 
 const API_BASE = process.env.EXPO_PUBLIC_DOMAIN
   ? `https://${process.env.EXPO_PUBLIC_DOMAIN}/api`
@@ -48,12 +49,11 @@ export default function ProfileScreen() {
   const [photoVersion, setPhotoVersion] = useState(0);
   const topPad = insets.top + (Platform.OS === "web" ? 67 : 0);
 
-  const handlePickPhoto = async () => {
-    if (uploading) return;
+  const runUpload = async (source: PhotoSource) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     setUploading(true);
     try {
-      const objectPath = await pickAndUploadProfilePhoto(apiPost, updateUser);
+      const objectPath = await pickAndUploadProfilePhoto(apiPost, updateUser, source);
       if (objectPath) {
         // Cache-bust the <Image> so the new photo loads even when the
         // /users/me/photo URL is otherwise identical.
@@ -64,6 +64,28 @@ export default function ProfileScreen() {
       Alert.alert("Couldn't update photo", e?.message || "Please try again.");
     } finally {
       setUploading(false);
+    }
+  };
+
+  const handlePickPhoto = () => {
+    if (uploading) return;
+    if (Platform.OS === "ios") {
+      ActionSheetIOS.showActionSheetWithOptions(
+        {
+          options: ["Cancel", "Take Photo", "Choose from Library"],
+          cancelButtonIndex: 0,
+        },
+        (idx) => {
+          if (idx === 1) runUpload("camera");
+          else if (idx === 2) runUpload("library");
+        },
+      );
+    } else {
+      Alert.alert("Profile Photo", undefined, [
+        { text: "Take Photo", onPress: () => runUpload("camera") },
+        { text: "Choose from Library", onPress: () => runUpload("library") },
+        { text: "Cancel", style: "cancel" },
+      ]);
     }
   };
 
