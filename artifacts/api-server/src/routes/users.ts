@@ -11,6 +11,7 @@ import {
 import { and, eq, inArray, desc } from "drizzle-orm";
 import { z } from "zod";
 import { requireAuth } from "../lib/auth";
+import { sendSms, isE164 } from "../lib/sms";
 
 const router = Router();
 
@@ -380,6 +381,44 @@ router.get("/users/me/recent-recipients", requireAuth, async (req, res) => {
       };
     }),
   });
+});
+
+// ---- Invite a non-Giftly contact via SMS ----
+// Triggered from the contacts picker "Invite" affordance. Sends a single
+// friendly SMS with the app download link. We never persist the invite — it's
+// a fire-and-forget side action so the sender can keep gifting if they want.
+const inviteSchema = z.object({
+  phone: z.string().min(8).max(20),
+  name: z.string().trim().max(120).optional(),
+});
+
+router.post("/users/invite", requireAuth, async (req, res) => {
+  const parsed = inviteSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: "Invalid input", details: parsed.error.issues });
+    return;
+  }
+  const phone = parsed.data.phone.trim();
+  if (!isE164(phone)) {
+    res.status(400).json({ error: "Phone must be E.164 (e.g. +15551234567)" });
+    return;
+  }
+  const sender = getReqUser(req);
+  const senderName = sender.name?.trim() || "A friend";
+  const downloadUrl = process.env.GIFTLY_DOWNLOAD_URL || "https://giftly.app/download";
+  const body = `${senderName} invited you to Giftly — send & receive restaurant gifts in seconds. Download: ${downloadUrl}`;
+
+  const result = await sendSms(phone, body, req.log);
+  // Treat dry-run (Twilio not configured / disabled in dev) as a successful
+  // invite from the client's perspective so the UX is consistent across envs.
+  const dryRun =
+    !result.sent &&
+    (result.reason === "twilio_not_configured" || result.reason === "twilio_disabled");
+  if (!result.sent && !dryRun) {
+    res.status(502).json({ error: "Failed to send invite", reason: result.reason });
+    return;
+  }
+  res.json({ sent: true, dryRun });
 });
 
 export default router;

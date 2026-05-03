@@ -13,6 +13,7 @@ import {
   AppState,
   AppStateStatus,
   Image,
+  Animated,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import * as Contacts from "expo-contacts";
@@ -96,6 +97,58 @@ export function ContactsPicker({ visible, onClose, onSelect }: Props) {
   const [recents, setRecents] = useState<ContactResult[]>([]);
   const [query, setQuery] = useState("");
   const appState = useRef(AppState.currentState);
+  // Track per-contact invite state so the row can show "Sending…" / "Invited"
+  // without blocking the rest of the picker. Keyed by 10-digit phone.
+  const [inviteState, setInviteState] = useState<Record<string, "sending" | "sent" | "error">>({});
+  const [toast, setToast] = useState<{ msg: string; kind: "success" | "error" } | null>(null);
+  const toastOpacity = useRef(new Animated.Value(0)).current;
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const showToast = useCallback(
+    (msg: string, kind: "success" | "error" = "success") => {
+      setToast({ msg, kind });
+      Animated.timing(toastOpacity, {
+        toValue: 1,
+        duration: 180,
+        useNativeDriver: true,
+      }).start();
+      if (toastTimer.current) clearTimeout(toastTimer.current);
+      toastTimer.current = setTimeout(() => {
+        Animated.timing(toastOpacity, {
+          toValue: 0,
+          duration: 240,
+          useNativeDriver: true,
+        }).start(() => setToast(null));
+      }, 2200);
+    },
+    [toastOpacity]
+  );
+
+  useEffect(() => {
+    return () => {
+      if (toastTimer.current) clearTimeout(toastTimer.current);
+    };
+  }, []);
+
+  const handleInvite = useCallback(
+    async (contact: ContactResult) => {
+      if (inviteState[contact.phone] === "sending" || inviteState[contact.phone] === "sent") return;
+      setInviteState((s) => ({ ...s, [contact.phone]: "sending" }));
+      try {
+        await apiPost("/users/invite", {
+          phone: toE164(contact.phone),
+          name: contact.name,
+        });
+        setInviteState((s) => ({ ...s, [contact.phone]: "sent" }));
+        const first = contact.name.trim().split(" ")[0] || "your contact";
+        showToast(`Invite sent to ${first}`);
+      } catch {
+        setInviteState((s) => ({ ...s, [contact.phone]: "error" }));
+        showToast("Couldn't send invite. Try again.", "error");
+      }
+    },
+    [apiPost, inviteState, showToast]
+  );
 
   const loadRecents = useCallback(async () => {
     try {
@@ -288,10 +341,14 @@ export function ContactsPicker({ visible, onClose, onSelect }: Props) {
 
   if (Platform.OS === "web") return null;
 
-  const renderItem = ({ item }: { item: ContactResult }) => {
+  const renderItem = ({ item, section }: { item: ContactResult; section: { title: string } }) => {
     const avatarColor = getAvatarColor(item.name);
     const isGiftly = !!item.giftlyUserId;
     const photo = item.giftlyPhoto || item.photoUri;
+    // Invite affordance only for non-Giftly contacts in the "From your contacts"
+    // section. Recents and on-Giftly users don't need it.
+    const showInvite = !isGiftly && section.title === "From your contacts";
+    const inv = inviteState[item.phone];
     return (
       <TouchableOpacity
         style={styles.row}
@@ -320,7 +377,44 @@ export function ContactsPicker({ visible, onClose, onSelect }: Props) {
           </View>
           <Text style={styles.contactPhone}>{formatDisplay(item.phone)}</Text>
         </View>
-        <Ionicons name="chevron-forward" size={18} color={Colors.light.border} />
+        {showInvite ? (
+          <TouchableOpacity
+            onPress={(e) => {
+              e.stopPropagation?.();
+              handleInvite(item);
+            }}
+            disabled={inv === "sending" || inv === "sent"}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            style={[
+              styles.inviteBtn,
+              inv === "sent" && styles.inviteBtnSent,
+              inv === "sending" && styles.inviteBtnSending,
+            ]}
+            activeOpacity={0.7}
+          >
+            {inv === "sending" ? (
+              <ActivityIndicator size="small" color={Colors.primary} />
+            ) : (
+              <>
+                <Ionicons
+                  name={inv === "sent" ? "checkmark" : "paper-plane-outline"}
+                  size={12}
+                  color={inv === "sent" ? Colors.light.textSecondary : Colors.primary}
+                />
+                <Text
+                  style={[
+                    styles.inviteBtnText,
+                    inv === "sent" && styles.inviteBtnTextSent,
+                  ]}
+                >
+                  {inv === "sent" ? "Invited" : "Invite"}
+                </Text>
+              </>
+            )}
+          </TouchableOpacity>
+        ) : (
+          <Ionicons name="chevron-forward" size={18} color={Colors.light.border} />
+        )}
       </TouchableOpacity>
     );
   };
@@ -402,6 +496,24 @@ export function ContactsPicker({ visible, onClose, onSelect }: Props) {
             )}
             renderItem={renderItem}
           />
+        )}
+
+        {toast && (
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              styles.toast,
+              toast.kind === "error" && styles.toastError,
+              { opacity: toastOpacity },
+            ]}
+          >
+            <Ionicons
+              name={toast.kind === "error" ? "alert-circle" : "checkmark-circle"}
+              size={16}
+              color="#fff"
+            />
+            <Text style={styles.toastText}>{toast.msg}</Text>
+          </Animated.View>
         )}
       </View>
     </Modal>
@@ -578,5 +690,55 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontFamily: "Inter_400Regular",
     color: Colors.light.textSecondary,
+  },
+  inviteBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 14,
+    backgroundColor: Colors.primary + "14",
+    borderWidth: 1,
+    borderColor: Colors.primary + "33",
+    minWidth: 64,
+    justifyContent: "center",
+  },
+  inviteBtnSending: {
+    backgroundColor: Colors.primary + "0A",
+  },
+  inviteBtnSent: {
+    backgroundColor: Colors.light.surface,
+    borderColor: Colors.light.border,
+  },
+  inviteBtnText: {
+    fontSize: 12,
+    fontFamily: "Inter_700Bold",
+    color: Colors.primary,
+    letterSpacing: 0.2,
+  },
+  inviteBtnTextSent: {
+    color: Colors.light.textSecondary,
+  },
+  toast: {
+    position: "absolute",
+    bottom: 28,
+    alignSelf: "center",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: "rgba(20,20,20,0.92)",
+    paddingHorizontal: 16,
+    paddingVertical: 11,
+    borderRadius: 22,
+    maxWidth: "86%",
+  },
+  toastError: {
+    backgroundColor: "rgba(176,42,42,0.95)",
+  },
+  toastText: {
+    fontSize: 13,
+    fontFamily: "Inter_600SemiBold",
+    color: "#fff",
   },
 });
