@@ -158,7 +158,8 @@ export default function ProfileScreen() {
           <MenuItem
             icon="help-circle-outline"
             label="Help & Support"
-            onPress={() => {}}
+            subtitle="FAQs, contact us, report a problem"
+            onPress={() => router.push("/help-support")}
           />
         </View>
       </View>
