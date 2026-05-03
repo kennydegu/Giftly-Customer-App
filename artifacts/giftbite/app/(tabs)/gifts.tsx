@@ -8,12 +8,13 @@ import {
   ActivityIndicator,
   RefreshControl,
   Platform,
+  Alert,
 } from "react-native";
 import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useBottomTabBarHeight } from "@react-navigation/bottom-tabs";
 import { Ionicons } from "@expo/vector-icons";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Colors } from "@/constants/colors";
 import { useApp } from "@/context/AppContext";
 import * as Haptics from "expo-haptics";
@@ -61,11 +62,45 @@ function formatScheduledLabel(iso?: string): string | null {
 }
 
 function GiftCard({ gift, type }: { gift: Gift; type: "sent" | "received" }) {
+  const { apiPost } = useApp();
+  const queryClient = useQueryClient();
+  const [cancelling, setCancelling] = useState(false);
   const statusColor = STATUS_COLORS[gift.status] || Colors.light.textMuted;
   const baseLabel = STATUS_LABELS[gift.status] || gift.status;
   const scheduledLabel =
     gift.status === "scheduled" ? formatScheduledLabel(gift.scheduledFor) : null;
   const statusLabel = scheduledLabel ? `${baseLabel} · ${scheduledLabel}` : baseLabel;
+
+  // Senders can cancel their scheduled birthday gifts before delivery — we
+  // refund the Stripe charge and the worker no-ops. Recipients see no cancel
+  // affordance (they shouldn't even know about a scheduled gift yet).
+  const canCancel = type === "sent" && gift.status === "scheduled";
+
+  const handleCancel = () => {
+    if (cancelling) return;
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    const doCancel = async () => {
+      setCancelling(true);
+      try {
+        await apiPost(`/gifts/${gift.id}/cancel`, {});
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        await queryClient.invalidateQueries({ queryKey: ["gifts"] });
+      } catch (e: any) {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+        Alert.alert("Couldn't cancel gift", e?.message || "Please try again.");
+      } finally {
+        setCancelling(false);
+      }
+    };
+    Alert.alert(
+      "Cancel scheduled gift?",
+      `We'll refund $${gift.totalAmount.toFixed(2)} to your original payment method. The recipient won't be notified.`,
+      [
+        { text: "Keep gift", style: "cancel" },
+        { text: "Cancel & refund", style: "destructive", onPress: doCancel },
+      ],
+    );
+  };
 
   return (
     <TouchableOpacity
@@ -73,11 +108,13 @@ function GiftCard({ gift, type }: { gift: Gift; type: "sent" | "received" }) {
       onPress={() => {
         Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
         // Always allow tapping into the detail view — recipients can reveal QR
-        // or send a thank-you, senders can view a thank-you they've received.
+        // or send a thank-you, senders can view a thank-you they've received,
+        // and senders of scheduled gifts can cancel from the detail screen.
         if (
           gift.status === "paid" ||
           gift.status === "redeemed" ||
-          gift.thankYouSentAt
+          gift.thankYouSentAt ||
+          (type === "sent" && gift.status === "scheduled")
         ) {
           router.push({ pathname: "/gift-reveal/[id]", params: { id: gift.id } });
         }
@@ -125,6 +162,27 @@ function GiftCard({ gift, type }: { gift: Gift; type: "sent" | "received" }) {
           <Text style={styles.redeemCTAText}>Tap to send a thank-you</Text>
           <Ionicons name="chevron-forward" size={16} color={Colors.primary} />
         </View>
+      )}
+
+      {canCancel && (
+        <TouchableOpacity
+          style={styles.cancelCTA}
+          onPress={(e) => {
+            e.stopPropagation?.();
+            handleCancel();
+          }}
+          disabled={cancelling}
+          activeOpacity={0.8}
+        >
+          {cancelling ? (
+            <ActivityIndicator color={Colors.error} size="small" />
+          ) : (
+            <>
+              <Ionicons name="close-circle-outline" size={16} color={Colors.error} />
+              <Text style={styles.cancelCTAText}>Cancel scheduled gift</Text>
+            </>
+          )}
+        </TouchableOpacity>
       )}
 
       {gift.thankYouSentAt && (
@@ -389,6 +447,23 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     borderWidth: 1,
     borderColor: Colors.primary + "40",
+  },
+  cancelCTA: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    marginTop: 12,
+    backgroundColor: Colors.error + "10",
+    borderRadius: 12,
+    paddingVertical: 10,
+    borderWidth: 1,
+    borderColor: Colors.error + "40",
+  },
+  cancelCTAText: {
+    fontSize: 14,
+    fontFamily: "Inter_600SemiBold",
+    color: Colors.error,
   },
   thankReceivedCTA: {
     flexDirection: "row",

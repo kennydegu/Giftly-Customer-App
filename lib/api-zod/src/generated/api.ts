@@ -231,7 +231,14 @@ export const ListGiftsResponse = zod.object({
       feeAmount: zod.number(),
       totalAmount: zod.number(),
       feePercent: zod.number().optional(),
-      status: zod.enum(["pending", "paid", "redeemed", "expired", "refunded"]),
+      status: zod.enum([
+        "scheduled",
+        "pending",
+        "paid",
+        "redeemed",
+        "expired",
+        "refunded",
+      ]),
       qrCode: zod.string().optional(),
       redemptionCode: zod.string().optional(),
       expirationDate: zod.string().optional(),
@@ -290,7 +297,14 @@ export const GetGiftResponse = zod.object({
   feeAmount: zod.number(),
   totalAmount: zod.number(),
   feePercent: zod.number().optional(),
-  status: zod.enum(["pending", "paid", "redeemed", "expired", "refunded"]),
+  status: zod.enum([
+    "scheduled",
+    "pending",
+    "paid",
+    "redeemed",
+    "expired",
+    "refunded",
+  ]),
   qrCode: zod.string().optional(),
   redemptionCode: zod.string().optional(),
   expirationDate: zod.string().optional(),
@@ -309,6 +323,61 @@ export const GetGiftQrResponse = zod.object({
   redemptionCode: zod.string(),
   expirationDate: zod.string(),
   giftId: zod.string(),
+});
+
+/**
+ * Sender-only. Refunds the Stripe charge and marks the gift refunded so
+the daily birthday-delivery worker skips it. Only gifts in `scheduled`
+status can be cancelled.
+
+ * @summary Cancel a scheduled birthday gift before delivery
+ */
+export const CancelScheduledGiftParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const CancelScheduledGiftResponse = zod.object({
+  success: zod.boolean(),
+  refunded: zod.boolean().optional(),
+  alreadyCancelled: zod.boolean().optional(),
+  gift: zod.object({
+    id: zod.string(),
+    senderId: zod.string().optional(),
+    senderName: zod.string().optional(),
+    senderPhone: zod.string().optional(),
+    recipientPhone: zod.string(),
+    recipientId: zod.string().optional(),
+    restaurantId: zod.string(),
+    restaurantName: zod.string(),
+    restaurantAddress: zod.string().optional(),
+    items: zod.array(
+      zod.object({
+        menuItemId: zod.string(),
+        name: zod.string(),
+        price: zod.number(),
+        quantity: zod.number(),
+        photo: zod.string().optional(),
+      }),
+    ),
+    message: zod.string().optional(),
+    occasion: zod.string().optional(),
+    subtotal: zod.number(),
+    feeAmount: zod.number(),
+    totalAmount: zod.number(),
+    feePercent: zod.number().optional(),
+    status: zod.enum([
+      "scheduled",
+      "pending",
+      "paid",
+      "redeemed",
+      "expired",
+      "refunded",
+    ]),
+    qrCode: zod.string().optional(),
+    redemptionCode: zod.string().optional(),
+    expirationDate: zod.string().optional(),
+    createdAt: zod.string(),
+  }),
 });
 
 /**
@@ -348,7 +417,14 @@ export const RedeemGiftResponse = zod.object({
       feeAmount: zod.number(),
       totalAmount: zod.number(),
       feePercent: zod.number().optional(),
-      status: zod.enum(["pending", "paid", "redeemed", "expired", "refunded"]),
+      status: zod.enum([
+        "scheduled",
+        "pending",
+        "paid",
+        "redeemed",
+        "expired",
+        "refunded",
+      ]),
       qrCode: zod.string().optional(),
       redemptionCode: zod.string().optional(),
       expirationDate: zod.string().optional(),
@@ -449,7 +525,14 @@ export const MerchantValidateQrResponse = zod.object({
       feeAmount: zod.number(),
       totalAmount: zod.number(),
       feePercent: zod.number().optional(),
-      status: zod.enum(["pending", "paid", "redeemed", "expired", "refunded"]),
+      status: zod.enum([
+        "scheduled",
+        "pending",
+        "paid",
+        "redeemed",
+        "expired",
+        "refunded",
+      ]),
       qrCode: zod.string().optional(),
       redemptionCode: zod.string().optional(),
       expirationDate: zod.string().optional(),
@@ -497,7 +580,14 @@ export const MerchantListGiftsResponse = zod.object({
       feeAmount: zod.number(),
       totalAmount: zod.number(),
       feePercent: zod.number().optional(),
-      status: zod.enum(["pending", "paid", "redeemed", "expired", "refunded"]),
+      status: zod.enum([
+        "scheduled",
+        "pending",
+        "paid",
+        "redeemed",
+        "expired",
+        "refunded",
+      ]),
       qrCode: zod.string().optional(),
       redemptionCode: zod.string().optional(),
       expirationDate: zod.string().optional(),

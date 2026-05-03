@@ -18,6 +18,7 @@ import type {
 
 import type {
   AuthResponse,
+  CancelScheduledGift200,
   CreateGiftRequest,
   CreatePaymentIntentRequest,
   GetRestaurantMenuParams,
@@ -1098,6 +1099,94 @@ export function useGetGiftQr<
 
   return { ...query, queryKey: queryOptions.queryKey };
 }
+
+/**
+ * Sender-only. Refunds the Stripe charge and marks the gift refunded so
+the daily birthday-delivery worker skips it. Only gifts in `scheduled`
+status can be cancelled.
+
+ * @summary Cancel a scheduled birthday gift before delivery
+ */
+export const getCancelScheduledGiftUrl = (id: string) => {
+  return `/api/gifts/${id}/cancel`;
+};
+
+export const cancelScheduledGift = async (
+  id: string,
+  options?: RequestInit,
+): Promise<CancelScheduledGift200> => {
+  return customFetch<CancelScheduledGift200>(getCancelScheduledGiftUrl(id), {
+    ...options,
+    method: "POST",
+  });
+};
+
+export const getCancelScheduledGiftMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof cancelScheduledGift>>,
+    TError,
+    { id: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof cancelScheduledGift>>,
+  TError,
+  { id: string },
+  TContext
+> => {
+  const mutationKey = ["cancelScheduledGift"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof cancelScheduledGift>>,
+    { id: string }
+  > = (props) => {
+    const { id } = props ?? {};
+
+    return cancelScheduledGift(id, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type CancelScheduledGiftMutationResult = NonNullable<
+  Awaited<ReturnType<typeof cancelScheduledGift>>
+>;
+
+export type CancelScheduledGiftMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Cancel a scheduled birthday gift before delivery
+ */
+export const useCancelScheduledGift = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof cancelScheduledGift>>,
+    TError,
+    { id: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof cancelScheduledGift>>,
+  TError,
+  { id: string },
+  TContext
+> => {
+  return useMutation(getCancelScheduledGiftMutationOptions(options));
+};
 
 /**
  * @summary Redeem a gift via QR or manual code

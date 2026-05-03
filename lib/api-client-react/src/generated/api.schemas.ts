@@ -101,6 +101,7 @@ export interface GiftItem {
 export type GiftStatus = (typeof GiftStatus)[keyof typeof GiftStatus];
 
 export const GiftStatus = {
+  scheduled: "scheduled",
   pending: "pending",
   paid: "paid",
   redeemed: "redeemed",
@@ -228,6 +229,13 @@ export const ListGiftsType = {
   sent: "sent",
   received: "received",
 } as const;
+
+export type CancelScheduledGift200 = {
+  success: boolean;
+  refunded?: boolean;
+  alreadyCancelled?: boolean;
+  gift: Gift;
+};
 
 export type MerchantListGiftsParams = {
   restaurantId: string;

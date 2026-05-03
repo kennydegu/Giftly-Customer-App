@@ -7,6 +7,7 @@
  */
 
 export * from "./authResponse";
+export * from "./cancelScheduledGift200";
 export * from "./createGiftRequest";
 export * from "./createGiftRequestItemsItem";
 export * from "./createPaymentIntentRequest";

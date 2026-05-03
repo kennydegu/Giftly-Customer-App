@@ -11,6 +11,7 @@ import {
   sendPushToPhoneIfAllowed,
   sendSmsToPhoneIfAllowed,
 } from "../lib/notification-prefs";
+import { isStripeConfigured, refundPaymentIntent } from "../lib/stripe";
 import { ObjectStorageService, ObjectNotFoundError } from "../lib/objectStorage";
 
 const objectStorage = new ObjectStorageService();
@@ -340,6 +341,136 @@ router.post("/gifts", requireAuth, async (req, res) => {
 
 router.get("/gifts/redeem", requireAuth, async (req, res) => {
   res.json({ message: "Use POST /gifts/redeem to redeem a gift" });
+});
+
+/**
+ * Cancel a scheduled (birthday-delivery) gift before its delivery date.
+ *
+ * The sender — and only the sender — may cancel. Only gifts in `scheduled`
+ * status can be cancelled; once the worker has flipped a gift to `paid`
+ * (i.e. notifications already fired) it's too late to pull back.
+ *
+ * Race-safety: we atomically transition `scheduled` → `refunded` BEFORE
+ * issuing the Stripe refund. The birthday-delivery worker only picks up
+ * rows still in `scheduled`, so a cancel that wins the CAS guarantees the
+ * worker won't deliver. If the Stripe refund subsequently fails we revert
+ * the row back to `scheduled` and surface the error so the user can retry.
+ */
+router.post("/gifts/:id/cancel", requireAuth, async (req, res) => {
+  try {
+    const user = (req as any).user;
+    const giftId = req.params.id;
+
+    const [gift] = await db
+      .select()
+      .from(giftsTable)
+      .where(eq(giftsTable.id, giftId))
+      .limit(1);
+
+    if (!gift) {
+      res.status(404).json({ error: "Gift not found" });
+      return;
+    }
+
+    if (gift.senderId !== user.id) {
+      res.status(403).json({ error: "Only the sender can cancel this gift" });
+      return;
+    }
+
+    if (gift.status === "refunded") {
+      // Idempotent: re-cancelling a cancelled gift just echoes the current
+      // state instead of erroring, so the mobile client can retry safely.
+      const [restaurant] = await db
+        .select()
+        .from(restaurantsTable)
+        .where(eq(restaurantsTable.id, gift.restaurantId))
+        .limit(1);
+      res.json({
+        success: true,
+        alreadyCancelled: true,
+        gift: formatGift(gift, restaurant?.name, restaurant?.address, user),
+      });
+      return;
+    }
+
+    if (gift.status !== "scheduled") {
+      res.status(400).json({
+        error: "Only scheduled gifts can be cancelled",
+        status: gift.status,
+      });
+      return;
+    }
+
+    // Atomic CAS: only the request that flips `scheduled` → `refunded` wins.
+    // Concurrent worker runs filter on `status='scheduled'` so this is enough
+    // to guarantee the worker won't double-deliver after a successful cancel.
+    const claimed = await db
+      .update(giftsTable)
+      .set({ status: "refunded", updatedAt: new Date() })
+      .where(and(eq(giftsTable.id, giftId), eq(giftsTable.status, "scheduled")))
+      .returning({ id: giftsTable.id });
+
+    if (claimed.length === 0) {
+      res.status(409).json({ error: "Gift is no longer cancellable" });
+      return;
+    }
+
+    // Issue the Stripe refund. Skip for mock intents (demo mode) and for
+    // gifts that somehow don't have a payment intent recorded.
+    const pi = gift.stripePaymentIntentId;
+    const isMockIntent = !pi || pi.startsWith("pi_mock_");
+
+    if (pi && !isMockIntent && isStripeConfigured()) {
+      try {
+        await refundPaymentIntent({
+          paymentIntentId: pi,
+          reason: "requested_by_customer",
+          metadata: { giftId, userId: user.id },
+          // Stable key per gift so retries don't double-refund.
+          idempotencyKey: `refund-gift-${giftId}`,
+        });
+      } catch (err: any) {
+        // Refund failed — roll the gift back so the sender can retry and
+        // the worker can still deliver if they choose not to cancel.
+        await db
+          .update(giftsTable)
+          .set({ status: "scheduled", updatedAt: new Date() })
+          .where(and(eq(giftsTable.id, giftId), eq(giftsTable.status, "refunded")));
+        req.log.error({ err: err?.stripe || err, giftId }, "Stripe refund failed");
+        res.status(502).json({ error: err.message || "Refund failed" });
+        return;
+      }
+    }
+
+    const [updated] = await db
+      .select()
+      .from(giftsTable)
+      .where(eq(giftsTable.id, giftId))
+      .limit(1);
+    const [restaurant] = await db
+      .select()
+      .from(restaurantsTable)
+      .where(eq(restaurantsTable.id, updated.restaurantId))
+      .limit(1);
+
+    // Notify the sender that their cancellation went through.
+    void sendPushToUserIfAllowed(user.id, "push_orderStatus", {
+      title: "Scheduled gift cancelled",
+      body: "We've cancelled your scheduled gift and refunded your payment.",
+      data: { type: "gift_cancelled", giftId },
+    }).catch((e) => {
+      req.log.warn({ e }, "post-cancel push notification failed");
+    });
+
+    res.json({
+      success: true,
+      refunded: !isMockIntent,
+      gift: formatGift(updated, restaurant?.name, restaurant?.address, user),
+    });
+  } catch (err) {
+    req.log.error({ err }, "Cancel gift error");
+    res.status(500).json({ error: "Internal server error" });
+  }
 });
 
 router.get("/gifts/:id", requireAuth, async (req, res) => {

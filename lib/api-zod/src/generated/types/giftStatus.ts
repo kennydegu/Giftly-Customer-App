@@ -9,6 +9,7 @@
 export type GiftStatus = (typeof GiftStatus)[keyof typeof GiftStatus];
 
 export const GiftStatus = {
+  scheduled: "scheduled",
   pending: "pending",
   paid: "paid",
   redeemed: "redeemed",

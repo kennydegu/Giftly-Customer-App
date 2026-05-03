@@ -176,6 +176,34 @@ export async function retrievePaymentIntent(piId: string): Promise<{
   return stripeFetch("GET", `/payment_intents/${piId}`);
 }
 
+/**
+ * Issue a full refund against a previously-succeeded PaymentIntent.
+ *
+ * Used to refund birthday-scheduled gifts when the sender cancels before
+ * the delivery date. Caller is responsible for skipping mock intents
+ * (`pi_mock_*`) when running without Stripe configured.
+ *
+ * The idempotency key prevents accidental double-refunds on retry — Stripe
+ * will replay the original response for the same key.
+ */
+export async function refundPaymentIntent(args: {
+  paymentIntentId: string;
+  reason?: "requested_by_customer" | "duplicate" | "fraudulent";
+  metadata?: Record<string, string>;
+  idempotencyKey?: string;
+}): Promise<{ id: string; status: string; amount: number }> {
+  const params: Record<string, string | number | boolean> = {
+    payment_intent: args.paymentIntentId,
+  };
+  if (args.reason) params.reason = args.reason;
+  for (const [k, v] of Object.entries(args.metadata || {})) {
+    params[`metadata[${k}]`] = v;
+  }
+  return stripeFetch("POST", "/refunds", params, {
+    idempotencyKey: args.idempotencyKey,
+  });
+}
+
 export async function chargeOffSession(args: {
   customerId: string;
   paymentMethodId: string;

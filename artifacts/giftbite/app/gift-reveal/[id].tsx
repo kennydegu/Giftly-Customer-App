@@ -118,11 +118,46 @@ export default function GiftRevealScreen() {
 
   const isRedeemed = gift.status === "redeemed";
   const isExpired = gift.status === "expired";
+  const isScheduled = gift.status === "scheduled";
+  const isRefunded = gift.status === "refunded";
   const isSender = user && gift.senderId === user.id;
   const isRecipient =
     user && (gift.recipientId === user.id || gift.recipientPhone === user.phone);
   const hasThankYou = !!gift.thankYouSentAt;
   const canSendThankYou = isRecipient && isRedeemed && !hasThankYou;
+  const canCancelScheduled = isSender && isScheduled;
+
+  const handleCancelScheduled = () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    Alert.alert(
+      "Cancel scheduled gift?",
+      `We'll refund $${Number(gift.totalAmount).toFixed(2)} to your original payment method. The recipient won't be notified.`,
+      [
+        { text: "Keep gift", style: "cancel" },
+        {
+          text: "Cancel & refund",
+          style: "destructive",
+          onPress: async () => {
+            try {
+              await apiPost(`/gifts/${id}/cancel`, {});
+              Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+              await loadGift();
+            } catch (e: any) {
+              Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+              Alert.alert("Couldn't cancel gift", e?.message || "Please try again.");
+            }
+          },
+        },
+      ],
+    );
+  };
+
+  const scheduledLabel = (() => {
+    if (!gift.scheduledFor) return null;
+    const d = new Date(gift.scheduledFor);
+    if (isNaN(d.getTime())) return null;
+    return d.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
+  })();
 
   return (
     <View style={styles.container}>
@@ -145,6 +180,22 @@ export default function GiftRevealScreen() {
           <View style={[styles.statusBanner, { backgroundColor: Colors.light.textMuted + "20" }]}>
             <Ionicons name="time-outline" size={20} color={Colors.light.textMuted} />
             <Text style={[styles.statusText, { color: Colors.light.textMuted }]}>Gift Expired</Text>
+          </View>
+        )}
+        {isScheduled && (
+          <View style={[styles.statusBanner, { backgroundColor: Colors.primary + "18" }]}>
+            <Ionicons name="calendar-outline" size={20} color={Colors.primary} />
+            <Text style={[styles.statusText, { color: Colors.primary }]}>
+              {scheduledLabel ? `Scheduled for ${scheduledLabel}` : "Scheduled"}
+            </Text>
+          </View>
+        )}
+        {isRefunded && (
+          <View style={[styles.statusBanner, { backgroundColor: Colors.light.textMuted + "20" }]}>
+            <Ionicons name="close-circle-outline" size={20} color={Colors.light.textMuted} />
+            <Text style={[styles.statusText, { color: Colors.light.textMuted }]}>
+              Cancelled & refunded
+            </Text>
           </View>
         )}
 
@@ -211,6 +262,25 @@ export default function GiftRevealScreen() {
                 )}
               </View>
             )}
+          </View>
+        )}
+
+        {/* Cancel CTA — sender of a still-scheduled birthday gift. Refunds
+            the Stripe charge and prevents the worker from delivering. */}
+        {canCancelScheduled && (
+          <View style={styles.cancelSection}>
+            <TouchableOpacity
+              style={styles.cancelBtn}
+              onPress={handleCancelScheduled}
+              activeOpacity={0.85}
+            >
+              <Ionicons name="close-circle-outline" size={20} color="#fff" />
+              <Text style={styles.cancelBtnText}>Cancel scheduled gift</Text>
+            </TouchableOpacity>
+            <Text style={styles.cancelSub}>
+              We'll refund ${Number(gift.totalAmount).toFixed(2)} to your original
+              payment method. The recipient won't be notified.
+            </Text>
           </View>
         )}
 
@@ -1178,6 +1248,27 @@ const styles = StyleSheet.create({
   },
   thankCtaText: { fontSize: 16, fontFamily: "Inter_700Bold", color: "#fff" },
   thankCtaSub: { fontSize: 13, fontFamily: "Inter_400Regular", color: Colors.light.textMuted },
+  cancelSection: { paddingHorizontal: 20, alignItems: "center", marginTop: 8, gap: 8 },
+  cancelBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    backgroundColor: Colors.error,
+    borderRadius: 16,
+    paddingVertical: 14,
+    paddingHorizontal: 24,
+    alignSelf: "stretch",
+  },
+  cancelBtnText: { fontSize: 16, fontFamily: "Inter_700Bold", color: "#fff" },
+  cancelSub: {
+    fontSize: 13,
+    fontFamily: "Inter_400Regular",
+    color: Colors.light.textMuted,
+    textAlign: "center",
+    paddingHorizontal: 12,
+    lineHeight: 18,
+  },
 
   // Thank-you received card
   thankReceivedSection: { paddingHorizontal: 20, marginTop: 8 },

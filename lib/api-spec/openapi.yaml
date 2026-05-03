@@ -263,6 +263,41 @@ paths:
               schema:
                 $ref: "#/components/schemas/QrCodeResponse"
 
+  /gifts/{id}/cancel:
+    post:
+      operationId: cancelScheduledGift
+      tags: [gifts]
+      summary: Cancel a scheduled birthday gift before delivery
+      description: |
+        Sender-only. Refunds the Stripe charge and marks the gift refunded so
+        the daily birthday-delivery worker skips it. Only gifts in `scheduled`
+        status can be cancelled.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Cancellation result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  refunded:
+                    type: boolean
+                  alreadyCancelled:
+                    type: boolean
+                  gift:
+                    $ref: "#/components/schemas/Gift"
+                required:
+                  - success
+                  - gift
+
   /gifts/redeem:
     post:
       operationId: redeemGift
@@ -627,7 +662,7 @@ components:
           type: number
         status:
           type: string
-          enum: [pending, paid, redeemed, expired, refunded]
+          enum: [scheduled, pending, paid, redeemed, expired, refunded]
         qrCode:
           type: string
         redemptionCode:

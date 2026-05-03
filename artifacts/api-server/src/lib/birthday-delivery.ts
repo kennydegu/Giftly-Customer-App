@@ -49,7 +49,10 @@ export async function runBirthdayDelivery(now: Date = new Date()): Promise<Birth
         .returning({ id: giftsTable.id });
 
       if (updated.length === 0) {
-        // Already claimed by another runner — skip silently.
+        // Already claimed by another runner OR cancelled by the sender
+        // (status flipped to `refunded` via POST /gifts/:id/cancel) —
+        // either way, skip silently. The CAS guarantees we never deliver
+        // a gift the sender has pulled back.
         continue;
       }
 
