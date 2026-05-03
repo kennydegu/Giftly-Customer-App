@@ -224,11 +224,17 @@ router.post("/gifts", requireAuth, async (req, res) => {
       checkNumber: isTab ? (checkNumber || undefined) : undefined,
     });
 
-    // Send SMS to recipient if Twilio is configured
+    // Send SMS to recipient if Twilio is configured.
+    // Both gift types send the same friendly download prompt so non-app
+    // recipients always get a clear way to claim their gift.
     if (process.env.TWILIO_ACCOUNT_SID) {
-      const smsBody = isTab
-        ? `${user.name || "Someone"} is covering your tab at ${restaurant.name} via Giftly! Show the QR code when you're ready: https://giftly.app/gift/${giftId}`
-        : `${user.name || "Someone"} sent you a gift at ${restaurant.name} via Giftly! Download the app to redeem it: https://giftly.app/gift/${giftId}`;
+      const downloadUrl = process.env.GIFTLY_DOWNLOAD_URL || "https://giftly.app/download";
+      const giftLink = `https://giftly.app/gift/${giftId}`;
+      const senderName = user.name || "Someone";
+      const what = isTab
+        ? `is covering your tab at ${restaurant.name}`
+        : `sent you a gift at ${restaurant.name}`;
+      const smsBody = `${senderName} ${what} on Giftly! Download the app to claim it: ${downloadUrl} (Gift link: ${giftLink})`;
       req.log.info({ recipientPhone, smsBody }, "Gift SMS would be sent");
     }
 

@@ -174,21 +174,21 @@ export default function GiftBuilderScreen() {
 
         {/* Recipient */}
         <View style={styles.section}>
-          <View style={styles.sectionTitleRow}>
-            <Text style={styles.sectionTitle}>Who is this for?</Text>
-            {Platform.OS !== "web" && (
-              <TouchableOpacity
-                style={styles.contactsBtn}
-                onPress={() => {
-                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                  setShowContacts(true);
-                }}
-              >
-                <Ionicons name="people-outline" size={16} color={Colors.primary} />
-                <Text style={styles.contactsBtnText}>Contacts</Text>
-              </TouchableOpacity>
-            )}
-          </View>
+          <Text style={styles.sectionTitle}>Who is this for?</Text>
+          {Platform.OS !== "web" && (
+            <TouchableOpacity
+              style={styles.contactsBtnFull}
+              onPress={() => {
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                setShowContacts(true);
+              }}
+              activeOpacity={0.85}
+            >
+              <Ionicons name="people" size={20} color={Colors.primary} />
+              <Text style={styles.contactsBtnFullText}>Pick from Contacts</Text>
+              <Ionicons name="chevron-forward" size={18} color={Colors.primary} />
+            </TouchableOpacity>
+          )}
           <View style={styles.inputGroup}>
             <Text style={styles.inputLabel}>Recipient's Phone *</Text>
             <View style={styles.phoneRow}>
@@ -357,6 +357,25 @@ const styles = StyleSheet.create({
   },
   contactsBtnText: {
     fontSize: 13,
+    fontFamily: "Inter_600SemiBold",
+    color: Colors.primary,
+  },
+  contactsBtnFull: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    backgroundColor: Colors.primary + "12",
+    borderWidth: 1,
+    borderColor: Colors.primary + "33",
+    borderRadius: 14,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    marginTop: 14,
+    marginBottom: 16,
+  },
+  contactsBtnFullText: {
+    flex: 1,
+    fontSize: 15,
     fontFamily: "Inter_600SemiBold",
     color: Colors.primary,
   },

@@ -12,6 +12,7 @@ import {
   Linking,
   AppState,
   AppStateStatus,
+  Image,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import * as Contacts from "expo-contacts";
@@ -22,6 +23,7 @@ interface ContactResult {
   name: string;
   phone: string;
   initials: string;
+  photoUri?: string;
 }
 
 interface Props {
@@ -81,7 +83,12 @@ export function ContactsPicker({ visible, onClose, onSelect }: Props) {
       return;
     }
     const { data } = await Contacts.getContactsAsync({
-      fields: [Contacts.Fields.Name, Contacts.Fields.PhoneNumbers],
+      fields: [
+        Contacts.Fields.Name,
+        Contacts.Fields.PhoneNumbers,
+        Contacts.Fields.Image,
+        Contacts.Fields.ImageAvailable,
+      ],
       sort: Contacts.SortTypes.FirstName,
     });
 
@@ -92,11 +99,13 @@ export function ContactsPicker({ visible, onClose, onSelect }: Props) {
         if (!pn.number) continue;
         const digits = normalizePhone(pn.number);
         if (digits.length !== 10) continue;
+        const photoUri = c.imageAvailable && c.image?.uri ? c.image.uri : undefined;
         results.push({
           id: `${c.id}-${digits}`,
           name: c.name,
           phone: digits,
           initials: getInitials(c.name),
+          photoUri,
         });
         break;
       }
@@ -237,9 +246,13 @@ export function ContactsPicker({ visible, onClose, onSelect }: Props) {
                 }}
                 activeOpacity={0.75}
               >
-                <View style={[styles.avatar, { backgroundColor: avatarColor + "22" }]}>
-                  <Text style={[styles.avatarText, { color: avatarColor }]}>{item.initials}</Text>
-                </View>
+                {item.photoUri ? (
+                  <Image source={{ uri: item.photoUri }} style={styles.avatar} />
+                ) : (
+                  <View style={[styles.avatar, { backgroundColor: avatarColor + "22" }]}>
+                    <Text style={[styles.avatarText, { color: avatarColor }]}>{item.initials}</Text>
+                  </View>
+                )}
                 <View style={{ flex: 1 }}>
                   <Text style={styles.contactName}>{item.name}</Text>
                   <Text style={styles.contactPhone}>{formatDisplay(item.phone)}</Text>
