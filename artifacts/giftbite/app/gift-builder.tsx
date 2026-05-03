@@ -49,7 +49,9 @@ export function buildRecommendationReason(
   isFavorite: boolean,
   recipientName: string | null,
 ): string | null {
-  const tags = matchedTags.map((t) => t.replace(/-/g, " "));
+  // Preserve canonical hyphenation ("nut-free" stays "nut-free") so the copy
+  // reads the way product wrote it in the spec.
+  const tags = matchedTags.slice();
   const name = recipientName?.trim() || null;
   const possessive = name ? `${name}'s` : "their";
 
