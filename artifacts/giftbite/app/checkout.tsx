@@ -28,6 +28,7 @@ export default function CheckoutScreen() {
   const [expiry, setExpiry] = useState("");
   const [cvv, setCvv] = useState("");
   const [cardName, setCardName] = useState("");
+  const [ctaHeight, setCtaHeight] = useState(0);
 
   useEffect(() => {
     if (giftId) {
@@ -192,11 +193,14 @@ export default function CheckoutScreen() {
           </View>
         </View>
 
-        <View style={{ height: 120 }} />
+        <View style={{ height: ctaHeight + 16 }} />
       </ScrollView>
 
       {/* Pay CTA */}
-      <View style={[styles.cta, { paddingBottom: insets.bottom + (Platform.OS === "web" ? 34 : 16) }]}>
+      <View
+        onLayout={(e) => setCtaHeight(e.nativeEvent.layout.height)}
+        style={[styles.cta, { paddingBottom: insets.bottom + (Platform.OS === "web" ? 34 : 16) }]}
+      >
         <TouchableOpacity style={styles.payBtn} onPress={handlePay} disabled={paying} activeOpacity={0.9}>
           {paying ? (
             <ActivityIndicator color="#fff" />

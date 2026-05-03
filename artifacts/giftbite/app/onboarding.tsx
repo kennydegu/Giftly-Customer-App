@@ -3,7 +3,7 @@ import {
   View,
   Text,
   StyleSheet,
-  Dimensions,
+  useWindowDimensions,
   FlatList,
   TouchableOpacity,
   Platform,
@@ -20,8 +20,6 @@ import Animated, {
 import { Ionicons } from "@expo/vector-icons";
 import { Colors } from "@/constants/colors";
 import * as Haptics from "expo-haptics";
-
-const { width, height } = Dimensions.get("window");
 
 const slides = [
   {
@@ -52,8 +50,10 @@ const slides = [
 
 export default function OnboardingScreen() {
   const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
   const flatListRef = useRef<FlatList>(null);
   const [currentIndex, setCurrentIndex] = useState(0);
+  const [footerHeight, setFooterHeight] = useState(0);
   const scrollX = useSharedValue(0);
 
   const handleNext = async () => {
@@ -84,7 +84,7 @@ export default function OnboardingScreen() {
         scrollEnabled={false}
         keyExtractor={(item) => item.id}
         renderItem={({ item }) => (
-          <View style={[styles.slide, { backgroundColor: item.bg }]}>
+          <View style={[styles.slide, { width, paddingBottom: footerHeight + 24, backgroundColor: item.bg }]}>
             <View style={styles.iconWrapper}>
               <View style={[styles.iconBg, { backgroundColor: item.iconColor + "18" }]}>
                 <Ionicons name={item.icon} size={72} color={item.iconColor} />
@@ -96,7 +96,10 @@ export default function OnboardingScreen() {
         )}
       />
 
-      <View style={[styles.footer, { paddingBottom: insets.bottom + (Platform.OS === "web" ? 34 : 16) }]}>
+      <View
+        onLayout={(e) => setFooterHeight(e.nativeEvent.layout.height)}
+        style={[styles.footer, { paddingBottom: insets.bottom + (Platform.OS === "web" ? 34 : 16) }]}
+      >
         <View style={styles.dots}>
           {slides.map((_, i) => (
             <View
@@ -132,12 +135,10 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.light.background,
   },
   slide: {
-    width,
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 40,
-    paddingBottom: 120,
   },
   iconWrapper: {
     marginBottom: 48,

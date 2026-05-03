@@ -39,6 +39,7 @@ export default function RestaurantScreen() {
   const insets = useSafeAreaInsets();
   const { apiGet, cart, cartRestaurantId, addToCart, isFavoriteRestaurant, toggleFavoriteRestaurant, isFavoriteMenuItem, toggleFavoriteMenuItem, user } = useApp();
   const [activeCategory, setActiveCategory] = useState<string | null>(null);
+  const [ctaHeight, setCtaHeight] = useState(0);
 
   const { data, isLoading } = useQuery({
     queryKey: ["restaurant", id],
@@ -251,12 +252,15 @@ export default function RestaurantScreen() {
           })}
         </View>
 
-        <View style={{ height: cartCount > 0 ? 120 : 40 }} />
+        <View style={{ height: cartCount > 0 ? ctaHeight + 16 : 40 }} />
       </ScrollView>
 
       {/* Cart CTA */}
       {cartCount > 0 && (
-        <View style={[styles.cartCTA, { paddingBottom: insets.bottom + (Platform.OS === "web" ? 34 : 16) }]}>
+        <View
+          onLayout={(e) => setCtaHeight(e.nativeEvent.layout.height)}
+          style={[styles.cartCTA, { paddingBottom: insets.bottom + (Platform.OS === "web" ? 34 : 16) }]}
+        >
           <TouchableOpacity
             style={styles.cartBtn}
             onPress={() => router.push("/gift-builder")}
@@ -278,7 +282,7 @@ const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: Colors.light.background },
   loading: { flex: 1, alignItems: "center", justifyContent: "center" },
   hero: { position: "relative" },
-  heroImage: { width: "100%", height: 260 },
+  heroImage: { width: "100%", aspectRatio: 16 / 9 },
   backBtn: {
     position: "absolute",
     left: 16,
@@ -301,8 +305,8 @@ const styles = StyleSheet.create({
   },
   heartBtn: {
     position: "absolute",
-    top: -6,
-    left: -6,
+    top: 4,
+    left: 4,
     width: 26,
     height: 26,
     borderRadius: 13,
@@ -432,8 +436,8 @@ const styles = StyleSheet.create({
   },
   addBtn: {
     position: "absolute",
-    bottom: -6,
-    right: -6,
+    bottom: 4,
+    right: 4,
     width: 30,
     height: 30,
     borderRadius: 15,

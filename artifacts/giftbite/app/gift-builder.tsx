@@ -37,6 +37,7 @@ export default function GiftBuilderScreen() {
   const [recipientProfile, setRecipientProfile] = useState<PublicProfile | null>(null);
   const [profileLoading, setProfileLoading] = useState(false);
   const [showManualEntry, setShowManualEntry] = useState(Platform.OS === "web");
+  const [ctaHeight, setCtaHeight] = useState(0);
 
   React.useEffect(() => {
     if (cartRestaurantId) {
@@ -428,8 +429,7 @@ export default function GiftBuilderScreen() {
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
-            style={{ marginHorizontal: -20 }}
-            contentContainerStyle={{ gap: 8, paddingHorizontal: 20 }}
+            contentContainerStyle={{ gap: 8, paddingRight: 20 }}
           >
             {OCCASIONS.map((o) => (
               <TouchableOpacity
@@ -482,11 +482,14 @@ export default function GiftBuilderScreen() {
           </View>
         </View>
 
-        <View style={{ height: 120 }} />
+        <View style={{ height: ctaHeight + 16 }} />
       </ScrollView>
 
       {/* CTA */}
-      <View style={[styles.cta, { paddingBottom: insets.bottom + (Platform.OS === "web" ? 34 : 16) }]}>
+      <View
+        onLayout={(e) => setCtaHeight(e.nativeEvent.layout.height)}
+        style={[styles.cta, { paddingBottom: insets.bottom + (Platform.OS === "web" ? 34 : 16) }]}
+      >
         <TouchableOpacity style={styles.ctaBtn} onPress={handleCheckout} disabled={loading} activeOpacity={0.9}>
           {loading ? (
             <ActivityIndicator color="#fff" />

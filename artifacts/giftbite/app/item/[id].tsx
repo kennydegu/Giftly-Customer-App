@@ -21,6 +21,7 @@ export default function ItemScreen() {
   const insets = useSafeAreaInsets();
   const { apiGet, addToCart, cart, user, isFavoriteMenuItem, toggleFavoriteMenuItem } = useApp();
   const [quantity, setQuantity] = useState(1);
+  const [ctaHeight, setCtaHeight] = useState(0);
 
   const { data } = useQuery({
     queryKey: ["restaurant", restaurantId],
@@ -144,11 +145,14 @@ export default function ItemScreen() {
           </View>
         </View>
 
-        <View style={{ height: 120 }} />
+        <View style={{ height: ctaHeight + 16 }} />
       </ScrollView>
 
       {/* Add to Gift CTA */}
-      <View style={[styles.cta, { paddingBottom: insets.bottom + (Platform.OS === "web" ? 34 : 16) }]}>
+      <View
+        onLayout={(e) => setCtaHeight(e.nativeEvent.layout.height)}
+        style={[styles.cta, { paddingBottom: insets.bottom + (Platform.OS === "web" ? 34 : 16) }]}
+      >
         <TouchableOpacity style={styles.addBtn} onPress={handleAdd} activeOpacity={0.9}>
           <Text style={styles.addBtnText}>
             {inCart ? "Update Gift" : "Add to Gift"} · ${total}
@@ -162,7 +166,7 @@ export default function ItemScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: Colors.light.background },
   imageContainer: { position: "relative" },
-  image: { width: "100%", height: 280 },
+  image: { width: "100%", aspectRatio: 16 / 9 },
   backBtn: {
     position: "absolute",
     left: 16,
