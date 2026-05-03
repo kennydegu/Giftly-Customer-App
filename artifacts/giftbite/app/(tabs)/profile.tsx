@@ -108,7 +108,7 @@ export default function ProfileScreen() {
           <MenuItem
             icon="person-circle-outline"
             label="Account Details"
-            subtitle="Name, location, dietary needs & allergies"
+            subtitle="Name, contact, location, dietary needs & allergies"
             onPress={() => router.push("/account-details")}
           />
           <View style={styles.divider} />
@@ -130,9 +130,9 @@ export default function ProfileScreen() {
             icon="lock-closed-outline"
             label="Privacy & Sharing"
             subtitle={user.favoritesVisible === false
-              ? "Favorites hidden from gift-givers"
-              : "Favorites visible to gift-givers"}
-            onPress={() => router.push({ pathname: "/account-details", params: { focus: "privacy" } })}
+              ? "Profile hidden from gift-givers"
+              : "Choose what gift-givers can see"}
+            onPress={() => router.push("/privacy-sharing")}
           />
         </View>
       </View>

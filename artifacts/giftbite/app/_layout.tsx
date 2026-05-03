@@ -42,6 +42,8 @@ function RootLayoutNav() {
       <Stack.Screen name="cover-tab" options={{ presentation: "card" }} />
       <Stack.Screen name="location-search" options={{ presentation: "card" }} />
       <Stack.Screen name="nearby" options={{ presentation: "card" }} />
+      <Stack.Screen name="account-details" options={{ presentation: "card" }} />
+      <Stack.Screen name="privacy-sharing" options={{ presentation: "card" }} />
     </Stack>
   );
 }

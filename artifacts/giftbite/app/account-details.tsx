@@ -1,9 +1,9 @@
 import React, { useEffect, useState } from "react";
 import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput,
-  Platform, Alert, ActivityIndicator, Switch,
+  Platform, Alert, ActivityIndicator,
 } from "react-native";
-import { router, Stack, useLocalSearchParams } from "expo-router";
+import { router, Stack } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { Colors } from "@/constants/colors";
@@ -56,6 +56,7 @@ function Chip({ label, active, onPress }: { label: string; active: boolean; onPr
 
 type BadgeVariant = "shared" | "private" | "conditional-on" | "conditional-off" | "mixed";
 type IoniconName = React.ComponentProps<typeof Ionicons>["name"];
+type FocusKey = "location" | "dietary" | "allergies" | "favorites" | "birthday" | "giftHistory";
 
 const BADGE_CONFIG: Record<
   BadgeVariant,
@@ -77,7 +78,7 @@ const BADGE_CONFIG: Record<
     fg: Colors.primary,
     border: Colors.primary + "40",
     explainer:
-      "Visible to gift-givers right now. Both the master Share toggle and this category's individual toggle in Privacy & Sharing are on. Turn either off to hide it.",
+      "Visible to gift-givers right now. Tap to manage this in Privacy & Sharing.",
   },
   "conditional-off": {
     icon: "lock-closed",
@@ -86,7 +87,7 @@ const BADGE_CONFIG: Record<
     fg: Colors.light.textSecondary,
     border: Colors.light.border,
     explainer:
-      "Hidden from gift-givers. Either the master Share toggle is off, or you turned this category off individually in Privacy & Sharing. Turn both on to share it.",
+      "Hidden from gift-givers. Tap to change this in Privacy & Sharing.",
   },
   private: {
     icon: "lock-closed",
@@ -108,29 +109,46 @@ const BADGE_CONFIG: Record<
   },
 };
 
-function VisibilityBadge({ variant }: { variant: BadgeVariant }) {
+function VisibilityBadge({ variant, focusKey }: { variant: BadgeVariant; focusKey?: FocusKey }) {
   const c = BADGE_CONFIG[variant];
+  const isConditional = variant === "conditional-on" || variant === "conditional-off";
+  const handlePress = () => {
+    if (isConditional && focusKey) {
+      Haptics.selectionAsync();
+      router.push({ pathname: "/privacy-sharing", params: { focus: focusKey } });
+    } else {
+      Alert.alert(c.label, c.explainer);
+    }
+  };
   return (
     <TouchableOpacity
       accessibilityRole="button"
-      accessibilityLabel={`${c.label}. Tap for details.`}
+      accessibilityLabel={
+        isConditional && focusKey
+          ? `${c.label}. Tap to change in Privacy & Sharing.`
+          : `${c.label}. Tap for details.`
+      }
       activeOpacity={0.7}
-      onPress={() => Alert.alert(c.label, c.explainer)}
+      onPress={handlePress}
       style={[styles.badge, { backgroundColor: c.bg, borderColor: c.border }]}
       hitSlop={6}
     >
       <Ionicons name={c.icon} size={11} color={c.fg} />
       <Text style={[styles.badgeText, { color: c.fg }]}>{c.label}</Text>
-      <Ionicons name="information-circle-outline" size={11} color={c.fg} />
+      <Ionicons
+        name={isConditional && focusKey ? "chevron-forward" : "information-circle-outline"}
+        size={11}
+        color={c.fg}
+      />
     </TouchableOpacity>
   );
 }
 
-function SectionHeader({ label, badge }: { label: string; badge?: BadgeVariant }) {
+function SectionHeader({ label, badge, focusKey }: { label: string; badge?: BadgeVariant; focusKey?: FocusKey }) {
   return (
     <View style={styles.sectionHeaderRow}>
       <Text style={styles.sectionLabel}>{label}</Text>
-      {badge && <VisibilityBadge variant={badge} />}
+      {badge && <VisibilityBadge variant={badge} focusKey={focusKey} />}
     </View>
   );
 }
@@ -143,24 +161,13 @@ type UpdateUserPayload = {
   birthday: string | null;
   dietaryPreferences: string[];
   allergies: string[];
-  favoritesVisible: boolean;
-  shareLocation: boolean;
-  shareDietary: boolean;
-  shareAllergies: boolean;
-  shareFavorites: boolean;
-  shareBirthday: boolean;
-  shareGiftHistory: boolean;
   name?: string;
 };
 
 export default function AccountDetailsScreen() {
   const insets = useSafeAreaInsets();
   const { user, updateUser } = useApp();
-  const params = useLocalSearchParams<{ focus?: string }>();
-  const privacyRef = React.useRef<View>(null);
-  const scrollRef = React.useRef<ScrollView>(null);
   const topPad = insets.top + (Platform.OS === "web" ? 67 : 12);
-  const bottomPad = insets.bottom + (Platform.OS === "web" ? 34 : 24);
 
   const [name, setName] = useState(user?.name || "");
   const [email, setEmail] = useState(user?.email || "");
@@ -171,32 +178,15 @@ export default function AccountDetailsScreen() {
   const [dietary, setDietary] = useState<string[]>(user?.dietaryPreferences || []);
   const [allergies, setAllergies] = useState<string[]>(user?.allergies || []);
   const [otherAllergy, setOtherAllergy] = useState("");
-  const [favoritesVisible, setFavoritesVisible] = useState(user?.favoritesVisible !== false);
-  const [shareLocation, setShareLocation] = useState(user?.shareLocation !== false);
-  const [shareDietary, setShareDietary] = useState(user?.shareDietary !== false);
-  const [shareAllergies, setShareAllergies] = useState(user?.shareAllergies !== false);
-  const [shareFavorites, setShareFavorites] = useState(user?.shareFavorites !== false);
-  // Birthday & gift history are sensitive — opt-in (default off).
-  const [shareBirthday, setShareBirthday] = useState(user?.shareBirthday === true);
-  const [shareGiftHistory, setShareGiftHistory] = useState(user?.shareGiftHistory === true);
   const [saving, setSaving] = useState(false);
 
-  // Effective visibility = master ON AND per-category ON. Used for badge/copy logic.
-  const effLocation = favoritesVisible && shareLocation;
-  const effDietary = favoritesVisible && shareDietary;
-  const effAllergies = favoritesVisible && shareAllergies;
-  const effFavorites = favoritesVisible && shareFavorites;
-  const effBirthday = favoritesVisible && shareBirthday;
-  const effGiftHistory = favoritesVisible && shareGiftHistory;
-
-  const setAllPerCategory = (v: boolean) => {
-    setShareLocation(v);
-    setShareDietary(v);
-    setShareAllergies(v);
-    setShareFavorites(v);
-    setShareBirthday(v);
-    setShareGiftHistory(v);
-  };
+  // Effective visibility derived from the saved user state. Privacy lives on
+  // its own screen now — these are read-only here so badges stay accurate.
+  const masterOn = user?.favoritesVisible !== false;
+  const effLocation = masterOn && user?.shareLocation !== false;
+  const effDietary = masterOn && user?.shareDietary !== false;
+  const effAllergies = masterOn && user?.shareAllergies !== false;
+  const effBirthday = masterOn && user?.shareBirthday === true;
 
   useEffect(() => {
     // Compute "other" allergies (anything not in the canonical list)
@@ -248,15 +238,7 @@ export default function AccountDetailsScreen() {
         birthday: birthday.trim() || null,
         dietaryPreferences: dietary,
         allergies: finalAllergies,
-        favoritesVisible,
-        shareLocation,
-        shareDietary,
-        shareAllergies,
-        shareFavorites,
-        shareBirthday,
-        shareGiftHistory,
       };
-      // Server requires name to be non-empty when sent — only include it when set.
       const trimmedName = name.trim();
       if (trimmedName) payload.name = trimmedName;
       await updateUser(payload);
@@ -271,21 +253,29 @@ export default function AccountDetailsScreen() {
     }
   };
 
+  const sharingHint = "Manage in Privacy & Sharing";
+
   return (
     <View style={styles.container}>
       <Stack.Screen options={{ headerShown: false }} />
       <View style={[styles.header, { paddingTop: topPad }]}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
+        <TouchableOpacity onPress={() => router.back()} style={styles.backBtn} hitSlop={8}>
           <Ionicons name="chevron-back" size={26} color={Colors.light.text} />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Account Details</Text>
-        <View style={{ width: 32 }} />
+        <TouchableOpacity
+          onPress={() => router.push("/privacy-sharing")}
+          style={styles.headerActionBtn}
+          activeOpacity={0.7}
+          hitSlop={8}
+        >
+          <Ionicons name="lock-closed-outline" size={20} color={Colors.primary} />
+        </TouchableOpacity>
       </View>
 
       <ScrollView
-        ref={scrollRef}
         style={{ flex: 1 }}
-        contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: bottomPad + 100 }}
+        contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: insets.bottom + 120 }}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
       >
@@ -340,9 +330,17 @@ export default function AccountDetailsScreen() {
         </View>
 
         {/* Location */}
-        <SectionHeader label="Location" badge={effLocation ? "conditional-on" : "conditional-off"} />
+        <SectionHeader
+          label="Location"
+          badge={effLocation ? "conditional-on" : "conditional-off"}
+          focusKey="location"
+        />
         <View style={styles.card}>
-          <Field label="City" badge={effLocation ? "conditional-on" : "conditional-off"}>
+          <Field
+            label="City"
+            badge={effLocation ? "conditional-on" : "conditional-off"}
+            focusKey="location"
+          >
             <TextInput
               style={styles.input}
               value={city}
@@ -351,7 +349,11 @@ export default function AccountDetailsScreen() {
               placeholderTextColor={Colors.light.textMuted}
             />
           </Field>
-          <Field label="Country" badge={effLocation ? "conditional-on" : "conditional-off"}>
+          <Field
+            label="Country"
+            badge={effLocation ? "conditional-on" : "conditional-off"}
+            focusKey="location"
+          >
             <TextInput
               style={styles.input}
               value={country}
@@ -363,7 +365,7 @@ export default function AccountDetailsScreen() {
         </View>
 
         {/* Personal */}
-        <SectionHeader label="Personal" badge="private" />
+        <SectionHeader label="Personal" badge="mixed" />
         <View style={styles.card}>
           <Field label="Gender" badge="private">
             <View style={styles.chipRow}>
@@ -377,7 +379,11 @@ export default function AccountDetailsScreen() {
               ))}
             </View>
           </Field>
-          <Field label="Birthday (optional)" badge={effBirthday ? "conditional-on" : "conditional-off"}>
+          <Field
+            label="Birthday (optional)"
+            badge={effBirthday ? "conditional-on" : "conditional-off"}
+            focusKey="birthday"
+          >
             <TextInput
               style={styles.input}
               value={birthday}
@@ -386,19 +392,24 @@ export default function AccountDetailsScreen() {
               placeholderTextColor={Colors.light.textMuted}
               maxLength={10}
             />
-            <Text style={styles.helper}>We'll use this to suggest birthday gift ideas.</Text>
+            <Text style={styles.helper}>
+              We'll use this to suggest birthday gift ideas. Only the month & day
+              can be shared with gift-givers, never the year.
+            </Text>
           </Field>
         </View>
 
         {/* Dietary */}
-        <SectionHeader label="Dietary preferences" badge={effDietary ? "conditional-on" : "conditional-off"} />
+        <SectionHeader
+          label="Dietary preferences"
+          badge={effDietary ? "conditional-on" : "conditional-off"}
+          focusKey="dietary"
+        />
         <View style={styles.card}>
           <Text style={styles.helper}>
             {effDietary
               ? "Gift-givers can see this so they don't pick something you can't enjoy."
-              : !favoritesVisible
-                ? "Hidden — the master Share toggle below is off."
-                : "Hidden — you turned off the Dietary toggle below."}
+              : `Hidden from gift-givers. ${sharingHint}.`}
           </Text>
           <View style={[styles.chipRow, { marginTop: 10 }]}>
             {DIETARY_OPTIONS.map((d) => (
@@ -413,14 +424,16 @@ export default function AccountDetailsScreen() {
         </View>
 
         {/* Allergies */}
-        <SectionHeader label="Allergies" badge={effAllergies ? "conditional-on" : "conditional-off"} />
+        <SectionHeader
+          label="Allergies"
+          badge={effAllergies ? "conditional-on" : "conditional-off"}
+          focusKey="allergies"
+        />
         <View style={styles.card}>
           <Text style={styles.helper}>
             {effAllergies
               ? "Shared with gift-givers so they avoid anything unsafe."
-              : !favoritesVisible
-                ? "Hidden — the master Share toggle below is off."
-                : "Hidden — you turned off the Allergies toggle below. Gift-givers won't see your allergies."}
+              : `Hidden from gift-givers. ${sharingHint}.`}
           </Text>
           <View style={[styles.chipRow, { marginTop: 10 }]}>
             {ALLERGY_OPTIONS.map((a) => (
@@ -444,130 +457,21 @@ export default function AccountDetailsScreen() {
           </View>
         </View>
 
-        {/* Privacy & Sharing */}
-        <SectionHeader label="Privacy & Sharing" badge="mixed" />
-        <View
-          ref={privacyRef}
-          collapsable={false}
-          onLayout={(e) => {
-            if (params.focus === "privacy" && scrollRef.current) {
-              scrollRef.current.scrollTo({ y: e.nativeEvent.layout.y - 20, animated: true });
-            }
-          }}
-          style={styles.card}
+        {/* Privacy hint footer */}
+        <TouchableOpacity
+          style={styles.privacyHintCard}
+          onPress={() => router.push("/privacy-sharing")}
+          activeOpacity={0.85}
         >
-          <View style={styles.toggleRow}>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.toggleLabel}>Share my profile with gift-givers</Text>
-              <Text style={styles.helper}>
-                Master switch. When off, none of the categories below are shared — no
-                matter what their individual toggles say.
-              </Text>
-            </View>
-            <Switch
-              value={favoritesVisible}
-              onValueChange={(v) => { Haptics.selectionAsync(); setFavoritesVisible(v); }}
-              trackColor={{ false: Colors.light.border, true: Colors.primary }}
-              thumbColor="#fff"
-            />
-          </View>
-
-          <View style={styles.divider} />
-
-          <View style={styles.bucketHeaderRow}>
-            <Ionicons name="earth" size={14} color={Colors.primary} />
-            <Text style={[styles.bucketHeader, { color: Colors.primary }]}>Always shared with gift-givers</Text>
-          </View>
-          <BucketItem text="Your display name" />
-
-          <View style={styles.divider} />
-
-          <View style={styles.bucketHeaderRow}>
-            <Ionicons
-              name={favoritesVisible ? "options" : "eye-off"}
-              size={14}
-              color={favoritesVisible ? Colors.primary : Colors.light.textSecondary}
-            />
-            <Text
-              style={[
-                styles.bucketHeader,
-                { color: favoritesVisible ? Colors.primary : Colors.light.textSecondary },
-              ]}
-            >
-              {favoritesVisible ? "Customize what gift-givers see" : "Hidden — master switch is OFF"}
+          <Ionicons name="lock-closed-outline" size={20} color={Colors.primary} />
+          <View style={{ flex: 1 }}>
+            <Text style={styles.privacyHintTitle}>Manage what gift-givers can see</Text>
+            <Text style={styles.privacyHintSub}>
+              Sharing toggles for each category live in Privacy & Sharing.
             </Text>
           </View>
-          <View style={[styles.quickActionsRow, !favoritesVisible && { opacity: 0.45 }]}>
-            <TouchableOpacity
-              onPress={() => { Haptics.selectionAsync(); setAllPerCategory(true); }}
-              style={styles.quickActionBtn}
-              activeOpacity={0.8}
-              disabled={!favoritesVisible}
-            >
-              <Text style={styles.quickActionText}>Share all</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              onPress={() => { Haptics.selectionAsync(); setAllPerCategory(false); }}
-              style={styles.quickActionBtn}
-              activeOpacity={0.8}
-              disabled={!favoritesVisible}
-            >
-              <Text style={styles.quickActionText}>Hide all</Text>
-            </TouchableOpacity>
-          </View>
-          <ToggleRow
-            text="City & country"
-            value={shareLocation}
-            onChange={setShareLocation}
-            disabled={!favoritesVisible}
-          />
-          <ToggleRow
-            text="Dietary preferences"
-            value={shareDietary}
-            onChange={setShareDietary}
-            disabled={!favoritesVisible}
-          />
-          <ToggleRow
-            text="Allergies"
-            value={shareAllergies}
-            onChange={setShareAllergies}
-            disabled={!favoritesVisible}
-          />
-          <ToggleRow
-            text="Favorite restaurants & dishes"
-            value={shareFavorites}
-            onChange={setShareFavorites}
-            disabled={!favoritesVisible}
-          />
-          <ToggleRow
-            text="Birthday (month & day only)"
-            value={shareBirthday}
-            onChange={setShareBirthday}
-            disabled={!favoritesVisible}
-          />
-          <ToggleRow
-            text="Gift history (count only)"
-            value={shareGiftHistory}
-            onChange={setShareGiftHistory}
-            disabled={!favoritesVisible}
-          />
-
-          <View style={styles.divider} />
-
-          <View style={styles.bucketHeaderRow}>
-            <Ionicons name="lock-closed" size={14} color={Colors.light.textSecondary} />
-            <Text style={[styles.bucketHeader, { color: Colors.light.textSecondary }]}>
-              Never shared — only you see these
-            </Text>
-          </View>
-          <BucketItem text="Email address" muted />
-          <BucketItem text="Phone number" muted />
-          <BucketItem text="Birth year (only month & day can be shared above)" muted />
-          <BucketItem text="Gender" muted />
-          <BucketItem text="Saved payment methods" muted />
-          <BucketItem text="Who sent you gifts (only the count can be shared)" muted />
-          <BucketItem text="Push notification token" muted />
-        </View>
+          <Ionicons name="chevron-forward" size={18} color={Colors.primary} />
+        </TouchableOpacity>
       </ScrollView>
 
       {/* Save CTA */}
@@ -580,70 +484,24 @@ export default function AccountDetailsScreen() {
   );
 }
 
-function Field({ label, badge, children }: { label: string; badge?: BadgeVariant; children: React.ReactNode }) {
+function Field({
+  label,
+  badge,
+  focusKey,
+  children,
+}: {
+  label: string;
+  badge?: BadgeVariant;
+  focusKey?: FocusKey;
+  children: React.ReactNode;
+}) {
   return (
     <View style={{ marginBottom: 14 }}>
       <View style={styles.fieldLabelRow}>
         <Text style={styles.fieldLabel}>{label}</Text>
-        {badge && <VisibilityBadge variant={badge} />}
+        {badge && <VisibilityBadge variant={badge} focusKey={focusKey} />}
       </View>
       {children}
-    </View>
-  );
-}
-
-function BucketItem({ text, muted = false }: { text: string; muted?: boolean }) {
-  return (
-    <View style={styles.bucketItem}>
-      <Ionicons
-        name={muted ? "remove-circle-outline" : "checkmark-circle"}
-        size={15}
-        color={muted ? Colors.light.textMuted : Colors.primary}
-      />
-      <Text style={[styles.bucketItemText, muted && { color: Colors.light.textSecondary }]}>{text}</Text>
-    </View>
-  );
-}
-
-function ToggleRow({
-  text,
-  value,
-  onChange,
-  disabled = false,
-}: {
-  text: string;
-  value: boolean;
-  onChange: (v: boolean) => void;
-  disabled?: boolean;
-}) {
-  const effectivelyOn = value && !disabled;
-  return (
-    <View style={[styles.toggleItemRow, disabled && { opacity: 0.55 }]}>
-      <View style={styles.toggleItemLabelWrap}>
-        <Ionicons
-          name={effectivelyOn ? "checkmark-circle" : "remove-circle-outline"}
-          size={15}
-          color={effectivelyOn ? Colors.primary : Colors.light.textMuted}
-        />
-        <Text
-          style={[
-            styles.bucketItemText,
-            !effectivelyOn && { color: Colors.light.textSecondary },
-          ]}
-        >
-          {text}
-        </Text>
-      </View>
-      <Switch
-        value={value}
-        disabled={disabled}
-        onValueChange={(v) => { Haptics.selectionAsync(); onChange(v); }}
-        trackColor={{ false: Colors.light.border, true: Colors.primary }}
-        thumbColor="#fff"
-        // RN switches render large by default; scale down a touch so the row
-        // doesn't dominate vertically.
-        style={Platform.OS === "ios" ? { transform: [{ scale: 0.85 }] } : undefined}
-      />
     </View>
   );
 }
@@ -657,6 +515,7 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1, borderBottomColor: Colors.light.border,
   },
   backBtn: { padding: 4 },
+  headerActionBtn: { padding: 6 },
   headerTitle: { fontSize: 18, fontFamily: "Inter_700Bold", color: Colors.light.text },
   sectionLabel: {
     fontSize: 12, fontFamily: "Inter_600SemiBold",
@@ -678,44 +537,6 @@ const styles = StyleSheet.create({
   badgeText: {
     fontSize: 10, fontFamily: "Inter_600SemiBold",
     letterSpacing: 0.2,
-  },
-  divider: {
-    height: 1, backgroundColor: Colors.light.border,
-    marginVertical: 14,
-  },
-  bucketHeaderRow: {
-    flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 8,
-  },
-  bucketHeader: {
-    fontSize: 12, fontFamily: "Inter_700Bold",
-    letterSpacing: 0.3, textTransform: "uppercase",
-  },
-  bucketItem: {
-    flexDirection: "row", alignItems: "center", gap: 8,
-    paddingVertical: 5, paddingLeft: 2,
-  },
-  bucketItemText: {
-    fontSize: 14, fontFamily: "Inter_500Medium", color: Colors.light.text,
-  },
-  toggleItemRow: {
-    flexDirection: "row", alignItems: "center", justifyContent: "space-between",
-    paddingVertical: 6, paddingLeft: 2, gap: 12,
-  },
-  toggleItemLabelWrap: {
-    flexDirection: "row", alignItems: "center", gap: 8, flex: 1,
-  },
-  quickActionsRow: {
-    flexDirection: "row", gap: 8, marginBottom: 6, marginLeft: 2,
-  },
-  quickActionBtn: {
-    paddingHorizontal: 10, paddingVertical: 5,
-    borderRadius: 999, borderWidth: 1,
-    borderColor: Colors.primary + "40",
-    backgroundColor: Colors.primary + "10",
-  },
-  quickActionText: {
-    fontSize: 11, fontFamily: "Inter_600SemiBold",
-    color: Colors.primary, letterSpacing: 0.2,
   },
   card: {
     backgroundColor: Colors.light.card, borderRadius: 18,
@@ -751,8 +572,20 @@ const styles = StyleSheet.create({
   phoneRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 },
   verifyLink: { flexDirection: "row", alignItems: "center", gap: 4, paddingVertical: 6, paddingHorizontal: 8 },
   verifyLinkText: { fontSize: 13, fontFamily: "Inter_600SemiBold", color: Colors.primary },
-  toggleRow: { flexDirection: "row", alignItems: "center", gap: 12 },
-  toggleLabel: { fontSize: 15, fontFamily: "Inter_600SemiBold", color: Colors.light.text, marginBottom: 2 },
+  privacyHintCard: {
+    flexDirection: "row", alignItems: "center", gap: 12,
+    backgroundColor: Colors.primary + "10",
+    borderWidth: 1, borderColor: Colors.primary + "30",
+    borderRadius: 14, paddingHorizontal: 16, paddingVertical: 14,
+    marginTop: 24,
+  },
+  privacyHintTitle: {
+    fontSize: 14, fontFamily: "Inter_600SemiBold", color: Colors.light.text,
+  },
+  privacyHintSub: {
+    fontSize: 12, fontFamily: "Inter_400Regular",
+    color: Colors.light.textSecondary, marginTop: 2,
+  },
   cta: {
     position: "absolute", left: 0, right: 0, bottom: 0,
     paddingHorizontal: 20, paddingTop: 14,
