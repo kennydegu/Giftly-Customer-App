@@ -113,6 +113,17 @@ Database layer using Drizzle ORM with PostgreSQL. Exports a Drizzle client insta
 
 Production migrations are handled by Replit when publishing. In development, we just use `pnpm --filter @workspace/db run push`, and we fallback to `pnpm --filter @workspace/db run push-force`.
 
+#### Deployment runbook — schema changes
+
+The schema source of truth is `lib/db/src/schema/*.ts`. SQL diffs for audit/history are kept in `lib/db/drizzle/` (generated via `drizzle-kit generate`).
+
+When publishing a release that includes schema changes:
+
+1. Confirm the change is present in `lib/db/src/schema/*.ts` and applied to dev (`pnpm --filter @workspace/db run push`).
+2. Click Publish. Replit's publish flow diffs the dev schema against production and applies the SQL to the production database (renames must be confirmed in the Publish UI).
+3. If the change requires data backfill (e.g. populating new columns on existing rows), run the appropriate one-off script against the production `DATABASE_URL` after publish completes — for example, `node lib/db/backfill-coords.mjs` for the restaurants `latitude`/`longitude` columns added by the Find-Nearby feature. The columns are nullable, so existing rows are tolerated as NULL until the backfill runs.
+4. Post-deploy verification: confirm the change landed by querying production. For the coordinate columns, check that the columns exist and inspect the populated/null counts, e.g. `SELECT COUNT(*) FILTER (WHERE latitude IS NOT NULL) AS with_coords, COUNT(*) FILTER (WHERE latitude IS NULL) AS without_coords FROM restaurants;`. The query should run without a "column does not exist" error, and `without_coords` should be 0 after the backfill.
+
 ### `lib/api-spec` (`@workspace/api-spec`)
 
 Owns the OpenAPI 3.1 spec (`openapi.yaml`) and the Orval config (`orval.config.ts`). Running codegen produces output into two sibling packages:
