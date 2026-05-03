@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback, useMemo } from "react";
 import {
   View,
   Text,
@@ -7,42 +7,72 @@ import {
   TouchableOpacity,
   ActivityIndicator,
   Platform,
-  Share,
+  TextInput,
+  Modal,
+  Image,
+  Alert,
+  KeyboardAvoidingView,
 } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import QRCode from "react-native-qrcode-svg";
+import * as ImagePicker from "expo-image-picker";
+import { useVideoPlayer, VideoView } from "expo-video";
 import { Colors } from "@/constants/colors";
 import { useApp } from "@/context/AppContext";
 import * as Haptics from "expo-haptics";
 
+const DEFAULT_THANK_YOU = "Thank you so much! That meal was incredible 😊";
+const API_BASE = process.env.EXPO_PUBLIC_DOMAIN
+  ? `https://${process.env.EXPO_PUBLIC_DOMAIN}/api`
+  : "/api";
+
 export default function GiftRevealScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const insets = useSafeAreaInsets();
-  const { apiGet } = useApp();
+  const { apiGet, apiPost, user, token } = useApp() as any;
   const [gift, setGift] = useState<any>(null);
   const [qrData, setQrData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [showQr, setShowQr] = useState(false);
+  const [thankSheetOpen, setThankSheetOpen] = useState(false);
+  const [thankPlaybackOpen, setThankPlaybackOpen] = useState(false);
+
+  const loadGift = useCallback(async () => {
+    try {
+      const [giftData, qrResp] = await Promise.all([
+        apiGet(`/gifts/${id}`),
+        apiGet(`/gifts/${id}/qr`).catch(() => null),
+      ]);
+      setGift(giftData.gift);
+      setQrData(qrResp);
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setLoading(false);
+    }
+  }, [apiGet, id]);
 
   useEffect(() => {
-    const loadGift = async () => {
-      try {
-        const [giftData, qrResp] = await Promise.all([
-          apiGet(`/gifts/${id}`),
-          apiGet(`/gifts/${id}/qr`),
-        ]);
-        setGift(giftData.gift);
-        setQrData(qrResp);
-      } catch (e) {
-        console.error(e);
-      } finally {
-        setLoading(false);
-      }
-    };
     if (id) loadGift();
-  }, [id]);
+  }, [id, loadGift]);
+
+  // Auto-prompt the recipient to send a thank-you the moment we render a
+  // freshly-redeemed gift with no thank-you on it yet.
+  useEffect(() => {
+    if (!gift || !user) return;
+    const isRecipient =
+      gift.recipientId === user.id || gift.recipientPhone === user.phone;
+    if (
+      isRecipient &&
+      gift.status === "redeemed" &&
+      !gift.thankYouSentAt &&
+      !thankSheetOpen
+    ) {
+      setThankSheetOpen(true);
+    }
+  }, [gift, user]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const topPad = insets.top + (Platform.OS === "web" ? 67 : 0);
 
@@ -72,6 +102,11 @@ export default function GiftRevealScreen() {
 
   const isRedeemed = gift.status === "redeemed";
   const isExpired = gift.status === "expired";
+  const isSender = user && gift.senderId === user.id;
+  const isRecipient =
+    user && (gift.recipientId === user.id || gift.recipientPhone === user.phone);
+  const hasThankYou = !!gift.thankYouSentAt;
+  const canSendThankYou = isRecipient && isRedeemed && !hasThankYou;
 
   return (
     <View style={styles.container}>
@@ -135,7 +170,7 @@ export default function GiftRevealScreen() {
         </View>
 
         {/* QR Code section */}
-        {!isRedeemed && !isExpired && (
+        {!isRedeemed && !isExpired && isRecipient && (
           <View style={styles.qrSection}>
             <Text style={styles.qrTitle}>Redeem at Restaurant</Text>
             <Text style={styles.qrSubtitle}>
@@ -172,9 +207,396 @@ export default function GiftRevealScreen() {
           </View>
         )}
 
+        {/* Thank-you CTA — recipient, redeemed, no thank-you sent yet. */}
+        {canSendThankYou && (
+          <View style={styles.thankCtaSection}>
+            <TouchableOpacity
+              style={styles.thankCtaBtn}
+              onPress={() => {
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                setThankSheetOpen(true);
+              }}
+              activeOpacity={0.9}
+            >
+              <Ionicons name="heart" size={20} color="#fff" />
+              <Text style={styles.thankCtaText}>Send a thank-you</Text>
+            </TouchableOpacity>
+            <Text style={styles.thankCtaSub}>
+              Let {gift.senderName || "them"} know you enjoyed it
+            </Text>
+          </View>
+        )}
+
+        {/* Thank-you received badge — visible to both parties once sent. */}
+        {hasThankYou && (
+          <View style={styles.thankReceivedSection}>
+            <TouchableOpacity
+              style={styles.thankReceivedCard}
+              onPress={() => {
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                setThankPlaybackOpen(true);
+              }}
+              activeOpacity={0.9}
+            >
+              <View style={styles.thankBadgeIcon}>
+                <Text style={{ fontSize: 22 }}>💌</Text>
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.thankReceivedTitle}>
+                  {isSender ? "Thank-you received" : "Thank-you sent"}
+                </Text>
+                <Text style={styles.thankReceivedSub} numberOfLines={1}>
+                  {gift.thankYouMediaType === "video"
+                    ? "Tap to play video"
+                    : gift.thankYouMediaType === "photo"
+                      ? "Tap to view photo"
+                      : gift.thankYouText || "Tap to view"}
+                </Text>
+              </View>
+              <Ionicons name="chevron-forward" size={20} color={Colors.primary} />
+            </TouchableOpacity>
+          </View>
+        )}
+
         <View style={{ height: insets.bottom + 24 }} />
       </ScrollView>
+
+      <ThankYouSheet
+        visible={thankSheetOpen}
+        onClose={() => setThankSheetOpen(false)}
+        giftId={String(id)}
+        token={token}
+        apiPost={apiPost}
+        onSent={async () => {
+          setThankSheetOpen(false);
+          await loadGift();
+        }}
+      />
+
+      <ThankYouPlayback
+        visible={thankPlaybackOpen}
+        onClose={() => setThankPlaybackOpen(false)}
+        gift={gift}
+        token={token}
+      />
     </View>
+  );
+}
+
+// ----------- Thank-you bottom sheet -----------
+
+function ThankYouSheet({
+  visible,
+  onClose,
+  giftId,
+  token,
+  apiPost,
+  onSent,
+}: {
+  visible: boolean;
+  onClose: () => void;
+  giftId: string;
+  token: string | null;
+  apiPost: (path: string, body: any) => Promise<any>;
+  onSent: () => void;
+}) {
+  const insets = useSafeAreaInsets();
+  const [mode, setMode] = useState<"choose" | "text">("choose");
+  const [text, setText] = useState(DEFAULT_THANK_YOU);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (visible) {
+      setMode("choose");
+      setText(DEFAULT_THANK_YOU);
+      setBusy(false);
+    }
+  }, [visible]);
+
+  const sendText = async () => {
+    if (!text.trim()) return;
+    setBusy(true);
+    try {
+      await apiPost(`/gifts/${giftId}/thank-you`, { text: text.trim() });
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      onSent();
+    } catch (e: any) {
+      Alert.alert("Could not send", e?.message || "Please try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const sendMedia = async (mediaType: "photo" | "video") => {
+    setBusy(true);
+    try {
+      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!perm.granted) {
+        Alert.alert("Permission needed", "Please allow access to your photos.");
+        setBusy(false);
+        return;
+      }
+      const picked = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes:
+          mediaType === "photo"
+            ? ImagePicker.MediaTypeOptions.Images
+            : ImagePicker.MediaTypeOptions.Videos,
+        quality: 0.8,
+        videoMaxDuration: 30,
+      });
+      if (picked.canceled || !picked.assets?.[0]) {
+        setBusy(false);
+        return;
+      }
+      const asset = picked.assets[0];
+
+      // 1) Get presigned URL
+      const upload = await apiPost(`/gifts/${giftId}/thank-you/upload`, {});
+      const { uploadURL, objectPath } = upload as {
+        uploadURL: string;
+        objectPath: string;
+      };
+
+      // 2) Read the local file as a blob and PUT to GCS.
+      const fileResp = await fetch(asset.uri);
+      const blob = await fileResp.blob();
+      const contentType =
+        asset.mimeType ||
+        (mediaType === "photo" ? "image/jpeg" : "video/mp4");
+      const putResp = await fetch(uploadURL, {
+        method: "PUT",
+        headers: { "Content-Type": contentType },
+        body: blob,
+      });
+      if (!putResp.ok) {
+        throw new Error(`Upload failed (${putResp.status})`);
+      }
+
+      // 3) Confirm
+      await apiPost(`/gifts/${giftId}/thank-you`, {
+        mediaUrl: objectPath,
+        mediaType,
+      });
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      onSent();
+    } catch (e: any) {
+      Alert.alert("Could not send", e?.message || "Please try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal
+      visible={visible}
+      transparent
+      animationType="slide"
+      onRequestClose={onClose}
+    >
+      <KeyboardAvoidingView
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
+        style={styles.modalOverlay}
+      >
+        <TouchableOpacity
+          style={{ flex: 1 }}
+          activeOpacity={1}
+          onPress={onClose}
+        />
+        <View style={[styles.sheet, { paddingBottom: insets.bottom + 16 }]}>
+          <View style={styles.sheetHandle} />
+          <Text style={styles.sheetTitle}>
+            {mode === "text" ? "Write a thank-you" : "Say thanks 💌"}
+          </Text>
+          <Text style={styles.sheetSubtitle}>
+            {mode === "text"
+              ? "A short note goes a long way."
+              : "Send a quick text, photo, or video back to the sender."}
+          </Text>
+
+          {mode === "choose" ? (
+            <View style={{ gap: 10, marginTop: 16 }}>
+              <SheetOption
+                icon="chatbubble-ellipses"
+                label="Send a text"
+                description="A few words"
+                onPress={() => setMode("text")}
+                disabled={busy}
+              />
+              <SheetOption
+                icon="image"
+                label="Share a photo"
+                description="Snap or pick from library"
+                onPress={() => sendMedia("photo")}
+                disabled={busy}
+              />
+              <SheetOption
+                icon="videocam"
+                label="Record a video"
+                description="Up to 30 seconds"
+                onPress={() => sendMedia("video")}
+                disabled={busy}
+              />
+              {busy && (
+                <View style={styles.busyOverlay}>
+                  <ActivityIndicator color={Colors.primary} />
+                  <Text style={{ color: Colors.light.textMuted, marginTop: 8 }}>
+                    Uploading…
+                  </Text>
+                </View>
+              )}
+              <TouchableOpacity
+                style={styles.skipBtn}
+                onPress={onClose}
+                disabled={busy}
+              >
+                <Text style={styles.skipBtnText}>Maybe later</Text>
+              </TouchableOpacity>
+            </View>
+          ) : (
+            <View style={{ gap: 12, marginTop: 16 }}>
+              <TextInput
+                style={styles.textInput}
+                value={text}
+                onChangeText={setText}
+                multiline
+                maxLength={500}
+                editable={!busy}
+                placeholder="Say thanks…"
+                placeholderTextColor={Colors.light.textMuted}
+              />
+              <View style={{ flexDirection: "row", gap: 10 }}>
+                <TouchableOpacity
+                  style={styles.secondaryBtn}
+                  onPress={() => setMode("choose")}
+                  disabled={busy}
+                >
+                  <Text style={styles.secondaryBtnText}>Back</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.primaryBtn, (!text.trim() || busy) && { opacity: 0.6 }]}
+                  onPress={sendText}
+                  disabled={!text.trim() || busy}
+                >
+                  {busy ? (
+                    <ActivityIndicator color="#fff" />
+                  ) : (
+                    <>
+                      <Ionicons name="send" size={16} color="#fff" />
+                      <Text style={styles.primaryBtnText}>Send</Text>
+                    </>
+                  )}
+                </TouchableOpacity>
+              </View>
+            </View>
+          )}
+        </View>
+      </KeyboardAvoidingView>
+    </Modal>
+  );
+}
+
+function SheetOption({
+  icon,
+  label,
+  description,
+  onPress,
+  disabled,
+}: {
+  icon: any;
+  label: string;
+  description: string;
+  onPress: () => void;
+  disabled?: boolean;
+}) {
+  return (
+    <TouchableOpacity
+      style={[styles.optionRow, disabled && { opacity: 0.6 }]}
+      onPress={onPress}
+      disabled={disabled}
+      activeOpacity={0.85}
+    >
+      <View style={styles.optionIcon}>
+        <Ionicons name={icon} size={22} color={Colors.primary} />
+      </View>
+      <View style={{ flex: 1 }}>
+        <Text style={styles.optionLabel}>{label}</Text>
+        <Text style={styles.optionDescription}>{description}</Text>
+      </View>
+      <Ionicons name="chevron-forward" size={18} color={Colors.light.textMuted} />
+    </TouchableOpacity>
+  );
+}
+
+// ----------- Thank-you full-screen playback -----------
+
+function ThankYouPlayback({
+  visible,
+  onClose,
+  gift,
+  token,
+}: {
+  visible: boolean;
+  onClose: () => void;
+  gift: any;
+  token: string | null;
+}) {
+  const insets = useSafeAreaInsets();
+  const mediaUrl = useMemo(() => {
+    if (!gift?.thankYouMediaUrl) return null;
+    // Stream via the API (auth-protected).
+    return `${API_BASE}/gifts/${gift.id}/thank-you/media${
+      token ? `?token=${encodeURIComponent(token)}` : ""
+    }`;
+  }, [gift, token]);
+
+  const player = useVideoPlayer(
+    visible && gift?.thankYouMediaType === "video" && mediaUrl ? mediaUrl : "",
+    (p) => {
+      p.loop = true;
+      if (visible && gift?.thankYouMediaType === "video") p.play();
+    },
+  );
+
+  return (
+    <Modal visible={visible} animationType="fade" onRequestClose={onClose}>
+      <View style={styles.playbackOverlay}>
+        <TouchableOpacity
+          style={[styles.closeBtn, { top: insets.top + 12 }]}
+          onPress={onClose}
+        >
+          <Ionicons name="close" size={28} color="#fff" />
+        </TouchableOpacity>
+
+        <View style={styles.playbackContent}>
+          <Text style={{ fontSize: 40, marginBottom: 12 }}>💌</Text>
+          <Text style={styles.playbackTitle}>
+            {gift?.thankYouSentAt
+              ? `Sent ${new Date(gift.thankYouSentAt).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`
+              : "Thank you"}
+          </Text>
+
+          {gift?.thankYouMediaType === "photo" && mediaUrl ? (
+            <Image
+              source={{ uri: mediaUrl, headers: token ? { Authorization: `Bearer ${token}` } : undefined }}
+              style={styles.playbackPhoto}
+              resizeMode="contain"
+            />
+          ) : gift?.thankYouMediaType === "video" && mediaUrl ? (
+            <VideoView
+              player={player}
+              style={styles.playbackVideo}
+              contentFit="contain"
+            />
+          ) : null}
+
+          {gift?.thankYouText ? (
+            <View style={styles.playbackTextBox}>
+              <Text style={styles.playbackText}>"{gift.thankYouText}"</Text>
+            </View>
+          ) : null}
+        </View>
+      </View>
+    </Modal>
   );
 }
 
@@ -257,39 +679,13 @@ const styles = StyleSheet.create({
     alignSelf: "flex-start",
     marginBottom: 16,
   },
-  occasionText: {
-    fontSize: 13,
-    fontFamily: "Inter_600SemiBold",
-    color: Colors.primary,
-  },
+  occasionText: { fontSize: 13, fontFamily: "Inter_600SemiBold", color: Colors.primary },
   itemsList: { gap: 8 },
-  itemRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
-  itemText: {
-    flex: 1,
-    fontSize: 15,
-    fontFamily: "Inter_500Medium",
-    color: Colors.light.text,
-  },
-  itemPrice: {
-    fontSize: 15,
-    fontFamily: "Inter_600SemiBold",
-    color: Colors.light.textSecondary,
-  },
-  qrSection: {
-    paddingHorizontal: 20,
-    alignItems: "center",
-    gap: 12,
-  },
-  qrTitle: {
-    fontSize: 22,
-    fontFamily: "Inter_700Bold",
-    color: Colors.light.text,
-    textAlign: "center",
-  },
+  itemRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  itemText: { flex: 1, fontSize: 15, fontFamily: "Inter_500Medium", color: Colors.light.text },
+  itemPrice: { fontSize: 15, fontFamily: "Inter_600SemiBold", color: Colors.light.textSecondary },
+  qrSection: { paddingHorizontal: 20, alignItems: "center", gap: 12 },
+  qrTitle: { fontSize: 22, fontFamily: "Inter_700Bold", color: Colors.light.text, textAlign: "center" },
   qrSubtitle: {
     fontSize: 14,
     fontFamily: "Inter_400Regular",
@@ -329,12 +725,190 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: Colors.light.border,
   },
-  qrNote: {
-    fontSize: 12,
-    fontFamily: "Inter_400Regular",
-    color: Colors.light.textMuted,
-    textAlign: "center",
-  },
+  qrNote: { fontSize: 12, fontFamily: "Inter_400Regular", color: Colors.light.textMuted, textAlign: "center" },
   qrPlaceholder: { alignItems: "center", gap: 12, padding: 40 },
   qrPlaceholderText: { fontSize: 14, fontFamily: "Inter_400Regular", color: Colors.light.textMuted },
+
+  // Thank-you CTA
+  thankCtaSection: { paddingHorizontal: 20, alignItems: "center", marginTop: 8, gap: 8 },
+  thankCtaBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    backgroundColor: Colors.primary,
+    borderRadius: 16,
+    paddingVertical: 14,
+    paddingHorizontal: 24,
+    shadowColor: Colors.primary,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.25,
+    shadowRadius: 10,
+    elevation: 5,
+  },
+  thankCtaText: { fontSize: 16, fontFamily: "Inter_700Bold", color: "#fff" },
+  thankCtaSub: { fontSize: 13, fontFamily: "Inter_400Regular", color: Colors.light.textMuted },
+
+  // Thank-you received card
+  thankReceivedSection: { paddingHorizontal: 20, marginTop: 8 },
+  thankReceivedCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    backgroundColor: Colors.primary + "10",
+    borderRadius: 16,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: Colors.primary + "40",
+  },
+  thankBadgeIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: "#fff",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  thankReceivedTitle: { fontSize: 15, fontFamily: "Inter_700Bold", color: Colors.light.text },
+  thankReceivedSub: {
+    fontSize: 13,
+    fontFamily: "Inter_400Regular",
+    color: Colors.light.textSecondary,
+    marginTop: 2,
+  },
+
+  // Sheet
+  modalOverlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.45)" },
+  sheet: {
+    backgroundColor: "#fff",
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    paddingHorizontal: 20,
+    paddingTop: 12,
+  },
+  sheetHandle: {
+    width: 44,
+    height: 5,
+    borderRadius: 3,
+    backgroundColor: Colors.light.border,
+    alignSelf: "center",
+    marginBottom: 16,
+  },
+  sheetTitle: { fontSize: 22, fontFamily: "Inter_700Bold", color: Colors.light.text },
+  sheetSubtitle: {
+    fontSize: 14,
+    fontFamily: "Inter_400Regular",
+    color: Colors.light.textSecondary,
+    marginTop: 4,
+  },
+  optionRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 14,
+    backgroundColor: Colors.light.surface,
+    borderRadius: 16,
+    padding: 14,
+  },
+  optionIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: Colors.primary + "18",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  optionLabel: { fontSize: 15, fontFamily: "Inter_700Bold", color: Colors.light.text },
+  optionDescription: {
+    fontSize: 13,
+    fontFamily: "Inter_400Regular",
+    color: Colors.light.textMuted,
+    marginTop: 2,
+  },
+  busyOverlay: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: "rgba(255,255,255,0.85)",
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 16,
+  },
+  skipBtn: { alignItems: "center", padding: 12, marginTop: 4 },
+  skipBtnText: { fontSize: 14, fontFamily: "Inter_500Medium", color: Colors.light.textMuted },
+  textInput: {
+    backgroundColor: Colors.light.surface,
+    borderRadius: 16,
+    padding: 14,
+    minHeight: 100,
+    fontSize: 15,
+    fontFamily: "Inter_400Regular",
+    color: Colors.light.text,
+    textAlignVertical: "top",
+    borderWidth: 1,
+    borderColor: Colors.light.border,
+  },
+  primaryBtn: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    backgroundColor: Colors.primary,
+    borderRadius: 14,
+    paddingVertical: 14,
+  },
+  primaryBtnText: { fontSize: 15, fontFamily: "Inter_700Bold", color: "#fff" },
+  secondaryBtn: {
+    paddingHorizontal: 18,
+    paddingVertical: 14,
+    borderRadius: 14,
+    backgroundColor: Colors.light.surface,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  secondaryBtnText: { fontSize: 15, fontFamily: "Inter_600SemiBold", color: Colors.light.textSecondary },
+
+  // Playback
+  playbackOverlay: { flex: 1, backgroundColor: "#000" },
+  closeBtn: {
+    position: "absolute",
+    right: 16,
+    zIndex: 10,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "rgba(255,255,255,0.15)",
+  },
+  playbackContent: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 24,
+  },
+  playbackTitle: {
+    fontSize: 14,
+    fontFamily: "Inter_500Medium",
+    color: "rgba(255,255,255,0.7)",
+    marginBottom: 16,
+  },
+  playbackPhoto: { width: "100%", height: "60%", borderRadius: 16 },
+  playbackVideo: { width: "100%", height: "60%", borderRadius: 16, backgroundColor: "#111" },
+  playbackTextBox: {
+    marginTop: 16,
+    backgroundColor: "rgba(255,255,255,0.1)",
+    borderRadius: 16,
+    padding: 16,
+    maxWidth: 360,
+  },
+  playbackText: {
+    fontSize: 18,
+    fontFamily: "Inter_500Medium",
+    color: "#fff",
+    textAlign: "center",
+    fontStyle: "italic",
+    lineHeight: 26,
+  },
 });

@@ -3,12 +3,17 @@ import { db } from "@workspace/db";
 import { giftsTable, restaurantsTable, menuItemsTable, usersTable } from "@workspace/db/schema";
 import { eq, or, and } from "drizzle-orm";
 import { requireAuth } from "../lib/auth";
+import { authTokensTable } from "@workspace/db/schema";
 import crypto from "crypto";
+import { Readable } from "stream";
 import {
   sendPushToUserIfAllowed,
   sendPushToPhoneIfAllowed,
   sendSmsToPhoneIfAllowed,
 } from "../lib/notification-prefs";
+import { ObjectStorageService, ObjectNotFoundError } from "../lib/objectStorage";
+
+const objectStorage = new ObjectStorageService();
 
 const router = Router();
 
@@ -62,6 +67,10 @@ function formatGift(
     scheduledFor: g.scheduledFor?.toISOString(),
     expirationDate: g.expirationDate?.toISOString(),
     redeemedAt: g.redeemedAt?.toISOString(),
+    thankYouText: g.thankYouText ?? undefined,
+    thankYouMediaUrl: g.thankYouMediaUrl ?? undefined,
+    thankYouMediaType: (g.thankYouMediaType as "photo" | "video" | null) ?? undefined,
+    thankYouSentAt: g.thankYouSentAt?.toISOString(),
     createdAt: g.createdAt.toISOString(),
   };
 }
@@ -472,6 +481,235 @@ router.post("/gifts/redeem", requireAuth, async (req, res) => {
     });
   } catch (err) {
     req.log.error({ err }, "Redeem gift error");
+    res.status(500).json({ error: "Internal server error" });
+  }
+});
+
+/**
+ * Thank-you / reaction loop. Once a gift is redeemed, the recipient can send
+ * a one-tap thank-you (text, photo, or short video) back to the sender.
+ *
+ * Flow:
+ *   1) For media: POST /gifts/:id/thank-you/upload returns a presigned PUT URL
+ *      and the objectPath to persist. The mobile client uploads the file
+ *      directly to GCS, then calls confirm.
+ *   2) POST /gifts/:id/thank-you persists the final text or media URL on the
+ *      gift row and pushes a notification to the original sender.
+ *   3) GET  /gifts/:id/thank-you/media streams the stored object back to
+ *      either the sender or the recipient.
+ */
+
+router.post("/gifts/:id/thank-you/upload", requireAuth, async (req, res) => {
+  try {
+    const user = (req as any).user;
+    const [gift] = await db
+      .select()
+      .from(giftsTable)
+      .where(eq(giftsTable.id, req.params.id))
+      .limit(1);
+
+    if (!gift) {
+      res.status(404).json({ error: "Gift not found" });
+      return;
+    }
+    const isRecipient = gift.recipientPhone === user.phone || gift.recipientId === user.id;
+    if (!isRecipient) {
+      res.status(403).json({ error: "Only the recipient can send a thank-you" });
+      return;
+    }
+    if (gift.status !== "redeemed") {
+      res.status(400).json({ error: "Gift must be redeemed before sending a thank-you" });
+      return;
+    }
+
+    const uploadURL = await objectStorage.getObjectEntityUploadURL();
+    const objectPath = objectStorage.normalizeObjectEntityPath(uploadURL);
+    res.json({ uploadURL, objectPath });
+  } catch (err) {
+    req.log.error({ err }, "Thank-you upload URL error");
+    res.status(500).json({ error: "Failed to generate upload URL" });
+  }
+});
+
+router.post("/gifts/:id/thank-you", requireAuth, async (req, res) => {
+  try {
+    const user = (req as any).user;
+    const { text, mediaUrl, mediaType } = req.body as {
+      text?: string;
+      mediaUrl?: string;
+      mediaType?: "photo" | "video";
+    };
+
+    const [gift] = await db
+      .select()
+      .from(giftsTable)
+      .where(eq(giftsTable.id, req.params.id))
+      .limit(1);
+
+    if (!gift) {
+      res.status(404).json({ error: "Gift not found" });
+      return;
+    }
+    const isRecipient = gift.recipientPhone === user.phone || gift.recipientId === user.id;
+    if (!isRecipient) {
+      res.status(403).json({ error: "Only the recipient can send a thank-you" });
+      return;
+    }
+    if (gift.status !== "redeemed") {
+      res.status(400).json({ error: "Gift must be redeemed before sending a thank-you" });
+      return;
+    }
+    if (gift.thankYouSentAt) {
+      res.status(400).json({ error: "Thank-you already sent" });
+      return;
+    }
+
+    // Validate input. Either text OR (mediaUrl + mediaType) is required.
+    const trimmedText = typeof text === "string" ? text.trim().slice(0, 500) : "";
+    const hasText = trimmedText.length > 0;
+    const hasMedia =
+      typeof mediaUrl === "string" &&
+      mediaUrl.length > 0 &&
+      (mediaType === "photo" || mediaType === "video");
+    if (!hasText && !hasMedia) {
+      res.status(400).json({ error: "Provide text or media" });
+      return;
+    }
+
+    // Normalize the media URL — accept either an objectPath (/objects/...) or a
+    // raw GCS URL returned from the presigned upload.
+    let storedMediaUrl: string | null = null;
+    if (hasMedia) {
+      try {
+        storedMediaUrl = objectStorage.normalizeObjectEntityPath(mediaUrl!);
+      } catch {
+        storedMediaUrl = mediaUrl!;
+      }
+    }
+
+    const now = new Date();
+    await db
+      .update(giftsTable)
+      .set({
+        thankYouText: hasText ? trimmedText : null,
+        thankYouMediaUrl: storedMediaUrl,
+        thankYouMediaType: hasMedia ? mediaType! : null,
+        thankYouSentAt: now,
+        updatedAt: now,
+      })
+      .where(eq(giftsTable.id, gift.id));
+
+    // Push to the original sender. Best-effort, never blocks.
+    if (gift.senderId) {
+      const recipientName = user.name || "Your recipient";
+      const preview = hasText
+        ? `"${trimmedText.slice(0, 60)}${trimmedText.length > 60 ? "…" : ""}"`
+        : hasMedia && mediaType === "video"
+          ? "sent you a video 🎥"
+          : "sent you a photo 📸";
+      void sendPushToUserIfAllowed(gift.senderId, "push_orderStatus", {
+        title: `${recipientName} sent you a thank-you! 💌`,
+        body: preview,
+        data: { type: "thank_you_received", giftId: gift.id },
+      }).catch((e) => req.log.warn({ e }, "thank-you push failed"));
+    }
+
+    const [updated] = await db.select().from(giftsTable).where(eq(giftsTable.id, gift.id)).limit(1);
+    const [restaurant] = await db.select().from(restaurantsTable).where(eq(restaurantsTable.id, updated.restaurantId)).limit(1);
+    const sender = updated.senderId
+      ? (await db.select().from(usersTable).where(eq(usersTable.id, updated.senderId)).limit(1))[0]
+      : undefined;
+    res.json({ gift: formatGift(updated, restaurant?.name, restaurant?.address, sender) });
+  } catch (err) {
+    req.log.error({ err }, "Send thank-you error");
+    res.status(500).json({ error: "Internal server error" });
+  }
+});
+
+// Inline auth that also accepts ?token=... in the query string. The mobile
+// VideoView / Image components stream this URL directly and can't attach an
+// Authorization header, so they use the query-string fallback instead.
+async function requireAuthAllowQueryToken(
+  req: any,
+  res: any,
+  next: () => void,
+) {
+  const header = req.headers.authorization as string | undefined;
+  let token: string | null = null;
+  if (header && header.startsWith("Bearer ")) token = header.slice(7);
+  else if (typeof req.query.token === "string") token = req.query.token;
+  if (!token) {
+    res.status(401).json({ error: "Unauthorized" });
+    return;
+  }
+  try {
+    const [authToken] = await db
+      .select()
+      .from(authTokensTable)
+      .where(eq(authTokensTable.token, token))
+      .limit(1);
+    if (!authToken || authToken.expiresAt < new Date()) {
+      res.status(401).json({ error: "Token expired or invalid" });
+      return;
+    }
+    const [user] = await db
+      .select()
+      .from(usersTable)
+      .where(eq(usersTable.id, authToken.userId))
+      .limit(1);
+    if (!user) {
+      res.status(401).json({ error: "User not found" });
+      return;
+    }
+    req.user = user;
+    next();
+  } catch (err) {
+    req.log.error({ err }, "thank-you media auth error");
+    res.status(500).json({ error: "Internal server error" });
+  }
+}
+
+router.get("/gifts/:id/thank-you/media", requireAuthAllowQueryToken, async (req, res) => {
+  try {
+    const user = (req as any).user;
+    const [gift] = await db
+      .select()
+      .from(giftsTable)
+      .where(eq(giftsTable.id, req.params.id))
+      .limit(1);
+    if (!gift) {
+      res.status(404).json({ error: "Gift not found" });
+      return;
+    }
+    const isParty =
+      gift.senderId === user.id ||
+      gift.recipientPhone === user.phone ||
+      gift.recipientId === user.id;
+    if (!isParty) {
+      res.status(403).json({ error: "Forbidden" });
+      return;
+    }
+    if (!gift.thankYouMediaUrl) {
+      res.status(404).json({ error: "No thank-you media" });
+      return;
+    }
+
+    const file = await objectStorage.getObjectEntityFile(gift.thankYouMediaUrl);
+    const response = await objectStorage.downloadObject(file);
+    res.status(response.status);
+    response.headers.forEach((value, key) => res.setHeader(key, value));
+    if (response.body) {
+      const nodeStream = Readable.fromWeb(response.body as ReadableStream<Uint8Array>);
+      nodeStream.pipe(res);
+    } else {
+      res.end();
+    }
+  } catch (err) {
+    if (err instanceof ObjectNotFoundError) {
+      res.status(404).json({ error: "Object not found" });
+      return;
+    }
+    req.log.error({ err }, "Thank-you media serve error");
     res.status(500).json({ error: "Internal server error" });
   }
 });

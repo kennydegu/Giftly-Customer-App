@@ -48,6 +48,9 @@ interface Gift {
   scheduledFor?: string;
   recipientPhone?: string;
   senderName?: string;
+  thankYouSentAt?: string;
+  thankYouMediaType?: "photo" | "video" | null;
+  thankYouText?: string;
 }
 
 function formatScheduledLabel(iso?: string): string | null {
@@ -69,7 +72,13 @@ function GiftCard({ gift, type }: { gift: Gift; type: "sent" | "received" }) {
       style={styles.giftCard}
       onPress={() => {
         Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-        if (type === "received" && gift.status === "paid") {
+        // Always allow tapping into the detail view — recipients can reveal QR
+        // or send a thank-you, senders can view a thank-you they've received.
+        if (
+          gift.status === "paid" ||
+          gift.status === "redeemed" ||
+          gift.thankYouSentAt
+        ) {
           router.push({ pathname: "/gift-reveal/[id]", params: { id: gift.id } });
         }
       }}
@@ -106,6 +115,24 @@ function GiftCard({ gift, type }: { gift: Gift; type: "sent" | "received" }) {
         <View style={styles.redeemCTA}>
           <Ionicons name="qr-code" size={16} color={Colors.primary} />
           <Text style={styles.redeemCTAText}>Tap to reveal your gift</Text>
+          <Ionicons name="chevron-forward" size={16} color={Colors.primary} />
+        </View>
+      )}
+
+      {type === "received" && gift.status === "redeemed" && !gift.thankYouSentAt && (
+        <View style={styles.thankCTA}>
+          <Ionicons name="heart-outline" size={16} color={Colors.primary} />
+          <Text style={styles.redeemCTAText}>Tap to send a thank-you</Text>
+          <Ionicons name="chevron-forward" size={16} color={Colors.primary} />
+        </View>
+      )}
+
+      {gift.thankYouSentAt && (
+        <View style={styles.thankReceivedCTA}>
+          <Text style={{ fontSize: 14 }}>💌</Text>
+          <Text style={styles.thankReceivedCTAText}>
+            {type === "sent" ? "Thank-you received" : "Thank-you sent"}
+          </Text>
           <Ionicons name="chevron-forward" size={16} color={Colors.primary} />
         </View>
       )}
@@ -349,6 +376,37 @@ const styles = StyleSheet.create({
     textAlign: "center",
     fontSize: 14,
     fontFamily: "Inter_600SemiBold",
+    color: Colors.primary,
+  },
+  thankCTA: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    marginTop: 12,
+    backgroundColor: Colors.primary + "10",
+    borderRadius: 12,
+    paddingVertical: 10,
+    borderWidth: 1,
+    borderColor: Colors.primary + "40",
+  },
+  thankReceivedCTA: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    marginTop: 12,
+    backgroundColor: Colors.primary + "12",
+    borderRadius: 12,
+    paddingVertical: 10,
+    borderWidth: 1,
+    borderColor: Colors.primary + "30",
+  },
+  thankReceivedCTAText: {
+    flex: 1,
+    textAlign: "center",
+    fontSize: 14,
+    fontFamily: "Inter_700Bold",
     color: Colors.primary,
   },
   emptyState: {

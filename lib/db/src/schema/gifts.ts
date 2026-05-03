@@ -35,6 +35,14 @@ export const giftsTable = pgTable("gifts", {
   // Cover-a-tab fields
   giftType: text("gift_type").notNull().default("menu"),  // "menu" | "tab"
   checkNumber: text("check_number"),
+  // Thank-you / reaction loop. Recipient sends one of: short text, photo, or
+  // video clip back to the sender after redemption. `thankYouMediaType` is
+  // "photo" | "video" | null. `thankYouMediaUrl` is an objectPath served via
+  // GET /gifts/:id/thank-you/media.
+  thankYouText: text("thank_you_text"),
+  thankYouMediaUrl: text("thank_you_media_url"),
+  thankYouMediaType: text("thank_you_media_type"),
+  thankYouSentAt: timestamp("thank_you_sent_at"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
