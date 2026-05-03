@@ -76,6 +76,7 @@ export default function CoverTabScreen() {
   const [submitting, setSubmitting] = useState(false);
   const [showContacts, setShowContacts] = useState(false);
   const [showManualEntry, setShowManualEntry] = useState(Platform.OS === "web");
+  const [ctaHeight, setCtaHeight] = useState(0);
 
   const topPad = insets.top + (Platform.OS === "web" ? 67 : 0);
 
@@ -346,7 +347,7 @@ export default function CoverTabScreen() {
 
         {/* ── STEP 3: Review Check ── */}
         {step === "review" && checkData && selectedRestaurant && (
-          <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 120 }}>
+          <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: ctaHeight + insets.bottom + 24 }}>
             <View style={styles.selectedRestaurantBanner}>
               <Ionicons name="restaurant" size={16} color={Colors.primary} />
               <Text style={styles.selectedRestaurantName}>{selectedRestaurant.name}</Text>
@@ -474,7 +475,7 @@ export default function CoverTabScreen() {
 
         {/* ── STEP 4: Recipient + Message ── */}
         {step === "recipient" && (
-          <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 120 }}>
+          <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: ctaHeight + insets.bottom + 24 }}>
             <View style={styles.selectedRestaurantBanner}>
               <Ionicons name="card" size={16} color={Colors.primary} />
               <Text style={styles.selectedRestaurantName}>Covering ${subtotal.toFixed(2)} at {selectedRestaurant?.name}</Text>
@@ -594,7 +595,10 @@ export default function CoverTabScreen() {
 
         {/* Bottom CTAs */}
         {step === "review" && (
-          <View style={[styles.cta, { paddingBottom: insets.bottom + (Platform.OS === "web" ? 34 : 16) }]}>
+          <View
+            onLayout={(e) => setCtaHeight(e.nativeEvent.layout.height)}
+            style={[styles.cta, { paddingBottom: insets.bottom + (Platform.OS === "web" ? 34 : 16) }]}
+          >
             <TouchableOpacity
               style={[styles.primaryBtn, subtotal <= 0 && styles.primaryBtnDisabled]}
               onPress={handleProceedToRecipient}
@@ -608,7 +612,10 @@ export default function CoverTabScreen() {
         )}
 
         {step === "recipient" && (
-          <View style={[styles.cta, { paddingBottom: insets.bottom + (Platform.OS === "web" ? 34 : 16) }]}>
+          <View
+            onLayout={(e) => setCtaHeight(e.nativeEvent.layout.height)}
+            style={[styles.cta, { paddingBottom: insets.bottom + (Platform.OS === "web" ? 34 : 16) }]}
+          >
             <TouchableOpacity
               style={[styles.primaryBtn, submitting && styles.primaryBtnDisabled]}
               onPress={handleSubmit}

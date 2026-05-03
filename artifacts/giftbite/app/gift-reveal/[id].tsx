@@ -172,7 +172,7 @@ export default function GiftRevealScreen() {
           </View>
         )}
 
-        <View style={{ height: 40 }} />
+        <View style={{ height: insets.bottom + 24 }} />
       </ScrollView>
     </View>
   );

@@ -6,6 +6,7 @@ import {
   TouchableOpacity,
   Platform,
   Animated,
+  ScrollView,
 } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -40,54 +41,65 @@ export default function GiftConfirmationScreen() {
   const topPad = insets.top + (Platform.OS === "web" ? 67 : 0);
 
   return (
-    <View style={[styles.container, { paddingTop: topPad + 24, paddingBottom: insets.bottom + (Platform.OS === "web" ? 34 : 24) }]}>
-      <View style={styles.content}>
-        <Animated.View style={[styles.successIcon, { transform: [{ scale: scaleAnim }] }]}>
-          <View style={styles.successIconOuter}>
-            <View style={styles.successIconInner}>
-              <Ionicons name="gift" size={52} color="#fff" />
-            </View>
-          </View>
-        </Animated.View>
-
-        <Animated.View style={{ opacity: opacityAnim, alignItems: "center" }}>
-          <Text style={styles.title}>Gift Sent!</Text>
-          <Text style={styles.subtitle}>
-            Your food gift is on its way. We've sent an SMS to your recipient with a link to reveal their gift.
-          </Text>
-
-          <View style={styles.steps}>
-            {[
-              { icon: "phone-portrait-outline", text: "They get an SMS notification" },
-              { icon: "gift-outline", text: "They open the link to reveal their gift" },
-              { icon: "qr-code-outline", text: "They show the QR code at the restaurant" },
-              { icon: "checkmark-circle-outline", text: "Staff validates and they enjoy the meal" },
-            ].map((step, i) => (
-              <View key={i} style={styles.step}>
-                <View style={styles.stepIcon}>
-                  <Ionicons name={step.icon as any} size={18} color={Colors.primary} />
-                </View>
-                <Text style={styles.stepText}>{step.text}</Text>
+    <View style={styles.container}>
+      <ScrollView
+        contentContainerStyle={[
+          styles.scrollContent,
+          {
+            paddingTop: topPad + 24,
+            paddingBottom: insets.bottom + (Platform.OS === "web" ? 34 : 24),
+          },
+        ]}
+        showsVerticalScrollIndicator={false}
+      >
+        <View style={styles.content}>
+          <Animated.View style={[styles.successIcon, { transform: [{ scale: scaleAnim }] }]}>
+            <View style={styles.successIconOuter}>
+              <View style={styles.successIconInner}>
+                <Ionicons name="gift" size={52} color="#fff" />
               </View>
-            ))}
-          </View>
-        </Animated.View>
-      </View>
+            </View>
+          </Animated.View>
 
-      <View style={styles.actions}>
-        <TouchableOpacity
-          style={styles.primaryBtn}
-          onPress={() => router.replace("/(tabs)/gifts")}
-        >
-          <Text style={styles.primaryBtnText}>View My Gifts</Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={styles.secondaryBtn}
-          onPress={() => router.replace("/(tabs)")}
-        >
-          <Text style={styles.secondaryBtnText}>Back to Home</Text>
-        </TouchableOpacity>
-      </View>
+          <Animated.View style={{ opacity: opacityAnim, alignItems: "center" }}>
+            <Text style={styles.title}>Gift Sent!</Text>
+            <Text style={styles.subtitle}>
+              Your food gift is on its way. We've sent an SMS to your recipient with a link to reveal their gift.
+            </Text>
+
+            <View style={styles.steps}>
+              {[
+                { icon: "phone-portrait-outline", text: "They get an SMS notification" },
+                { icon: "gift-outline", text: "They open the link to reveal their gift" },
+                { icon: "qr-code-outline", text: "They show the QR code at the restaurant" },
+                { icon: "checkmark-circle-outline", text: "Staff validates and they enjoy the meal" },
+              ].map((step, i) => (
+                <View key={i} style={styles.step}>
+                  <View style={styles.stepIcon}>
+                    <Ionicons name={step.icon as any} size={18} color={Colors.primary} />
+                  </View>
+                  <Text style={styles.stepText}>{step.text}</Text>
+                </View>
+              ))}
+            </View>
+          </Animated.View>
+        </View>
+
+        <View style={styles.actions}>
+          <TouchableOpacity
+            style={styles.primaryBtn}
+            onPress={() => router.replace("/(tabs)/gifts")}
+          >
+            <Text style={styles.primaryBtnText}>View My Gifts</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.secondaryBtn}
+            onPress={() => router.replace("/(tabs)")}
+          >
+            <Text style={styles.secondaryBtnText}>Back to Home</Text>
+          </TouchableOpacity>
+        </View>
+      </ScrollView>
     </View>
   );
 }
@@ -96,6 +108,9 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: Colors.light.background,
+  },
+  scrollContent: {
+    flexGrow: 1,
     paddingHorizontal: 24,
   },
   content: {
@@ -103,6 +118,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     gap: 32,
+    paddingVertical: 16,
   },
   successIcon: { alignItems: "center" },
   successIconOuter: {

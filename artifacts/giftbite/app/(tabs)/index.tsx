@@ -447,7 +447,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: Colors.light.border,
   },
-  restaurantImage: { width: "100%", height: 140 },
+  restaurantImage: { width: "100%", aspectRatio: 16 / 9 },
   restaurantInfo: { padding: 16 },
   restaurantRow: {
     flexDirection: "row",

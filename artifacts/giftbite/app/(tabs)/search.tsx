@@ -553,7 +553,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: Colors.light.border,
   },
-  cardImage: { width: "100%", height: 140 },
+  cardImage: { width: "100%", aspectRatio: 16 / 9 },
   cardInfo: { padding: 16 },
   cardTopRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 4 },
   cardName: { fontSize: 17, fontFamily: "Inter_700Bold", color: Colors.light.text, flex: 1, marginRight: 8 },
