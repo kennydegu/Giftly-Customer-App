@@ -6,8 +6,9 @@ import {
   userFavoriteMenuItemsTable,
   restaurantsTable,
   menuItemsTable,
+  giftsTable,
 } from "@workspace/db/schema";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, desc } from "drizzle-orm";
 import { z } from "zod";
 import { requireAuth } from "../lib/auth";
 
@@ -291,6 +292,93 @@ router.get("/users/by-phone/:phone/public-profile", requireAuth, async (req, res
       photo: m.photo,
       category: m.category,
     })),
+  });
+});
+
+// ---- Recent recipients ----
+// Returns the last ~5 distinct people the current user has gifted/covered tabs
+// for, newest first. Used by the contacts picker to surface a "Recent" section
+// at the top so repeat gifting is one tap. Includes recipients who aren't in
+// the device address book and aren't yet on Giftly — names come from the
+// stored recipient name on the gift, falling back to the matched user record.
+router.get("/users/me/recent-recipients", requireAuth, async (req, res) => {
+  const user = getReqUser(req);
+  const RECENT_LIMIT = 5;
+  // Pull a generous slice of recent gifts so we still hit ~5 distinct phones
+  // even if the user has repeatedly gifted the same person.
+  const rows = await db
+    .select({
+      recipientPhone: giftsTable.recipientPhone,
+      recipientName: giftsTable.recipientName,
+      recipientId: giftsTable.recipientId,
+      createdAt: giftsTable.createdAt,
+    })
+    .from(giftsTable)
+    // Exclude `pending` (unpaid/abandoned) gifts — those don't represent
+    // someone the user actually sent to, just an in-progress checkout.
+    .where(and(eq(giftsTable.senderId, user.id), inArray(giftsTable.status, ["paid", "redeemed", "expired"])))
+    .orderBy(desc(giftsTable.createdAt))
+    .limit(50);
+
+  const seen = new Set<string>();
+  const ordered: typeof rows = [];
+  for (const r of rows) {
+    if (!r.recipientPhone) continue;
+    if (seen.has(r.recipientPhone)) continue;
+    seen.add(r.recipientPhone);
+    ordered.push(r);
+    if (ordered.length >= RECENT_LIMIT) break;
+  }
+
+  if (ordered.length === 0) {
+    res.json({ recipients: [] });
+    return;
+  }
+
+  // Look up matching Giftly users for any of these phones (or recipientIds) so
+  // we can return up-to-date names/photos and a giftlyUserId for the badge.
+  const phones = ordered.map((r) => r.recipientPhone);
+  const ids = ordered.map((r) => r.recipientId).filter((v): v is string => !!v);
+  const [matchByPhone, matchById] = await Promise.all([
+    db
+      .select({
+        id: usersTable.id,
+        phone: usersTable.phone,
+        name: usersTable.name,
+        profilePhoto: usersTable.profilePhoto,
+      })
+      .from(usersTable)
+      .where(inArray(usersTable.phone, phones)),
+    ids.length
+      ? db
+          .select({
+            id: usersTable.id,
+            phone: usersTable.phone,
+            name: usersTable.name,
+            profilePhoto: usersTable.profilePhoto,
+          })
+          .from(usersTable)
+          .where(inArray(usersTable.id, ids))
+      : Promise.resolve([] as { id: string; phone: string; name: string; profilePhoto: string | null }[]),
+  ]);
+
+  const byPhone = new Map(matchByPhone.map((u) => [u.phone, u]));
+  const byId = new Map(matchById.map((u) => [u.id, u]));
+
+  res.json({
+    recipients: ordered.map((r) => {
+      const matched =
+        (r.recipientId && byId.get(r.recipientId)) ||
+        byPhone.get(r.recipientPhone) ||
+        null;
+      return {
+        phone: r.recipientPhone,
+        name: r.recipientName || matched?.name || "",
+        giftlyUserId: matched?.id || null,
+        giftlyPhoto: matched?.profilePhoto || null,
+        lastGiftedAt: r.createdAt.toISOString(),
+      };
+    }),
   });
 });
 

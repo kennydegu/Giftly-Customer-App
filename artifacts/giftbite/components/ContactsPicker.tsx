@@ -81,12 +81,46 @@ function formatDisplay(digits: string): string {
 type GiftlyMatch = { id: string; phone: string; name: string; profilePhoto: string | null };
 const sessionGiftlyCache = new Map<string, Map<string, GiftlyMatch>>();
 
+interface RecentRecipient {
+  phone: string;
+  name: string;
+  giftlyUserId: string | null;
+  giftlyPhoto: string | null;
+  lastGiftedAt: string;
+}
+
 export function ContactsPicker({ visible, onClose, onSelect }: Props) {
-  const { apiPost } = useApp();
+  const { apiPost, apiGet } = useApp();
   const [status, setStatus] = useState<"idle" | "loading" | "ready" | "denied">("idle");
   const [contacts, setContacts] = useState<ContactResult[]>([]);
+  const [recents, setRecents] = useState<ContactResult[]>([]);
   const [query, setQuery] = useState("");
   const appState = useRef(AppState.currentState);
+
+  const loadRecents = useCallback(async () => {
+    try {
+      const resp = await apiGet("/users/me/recent-recipients");
+      const list: RecentRecipient[] = Array.isArray(resp?.recipients) ? resp.recipients : [];
+      const mapped: ContactResult[] = list
+        .map((r) => {
+          const digits = normalizePhone(r.phone);
+          if (digits.length !== 10) return null;
+          const displayName = r.name?.trim() || formatDisplay(digits);
+          return {
+            id: `recent-${digits}`,
+            name: displayName,
+            phone: digits,
+            initials: getInitials(displayName),
+            giftlyUserId: r.giftlyUserId || undefined,
+            giftlyPhoto: r.giftlyPhoto || undefined,
+          } as ContactResult;
+        })
+        .filter((v): v is ContactResult => v !== null);
+      setRecents(mapped);
+    } catch {
+      // Silently degrade — recents are an enhancement, not required.
+    }
+  }, [apiGet]);
 
   const loadContacts = useCallback(async () => {
     setStatus("loading");
@@ -171,6 +205,9 @@ export function ContactsPicker({ visible, onClose, onSelect }: Props) {
 
   useEffect(() => {
     if (visible) {
+      // Recents are independent of contacts permission — fetch every open so
+      // the section reflects the latest gifts the user just sent.
+      loadRecents();
       if (status === "idle" || status === "denied") {
         loadContacts();
       }
@@ -201,25 +238,53 @@ export function ContactsPicker({ visible, onClose, onSelect }: Props) {
     return () => subscription.remove();
   }, [visible, status, loadContacts]);
 
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    const qDigits = query.replace(/\D/g, "");
-    if (!q) return contacts;
-    return contacts.filter(
-      (c) =>
-        c.name.toLowerCase().includes(q) ||
-        (qDigits && c.phone.includes(qDigits))
-    );
-  }, [contacts, query]);
+  // Merge Giftly enrichment from contacts into recents (so a recent recipient
+  // who is also in the address book gets the local photo and a fresh name).
+  const enrichedRecents = useMemo(() => {
+    if (recents.length === 0) return recents;
+    const byPhone = new Map(contacts.map((c) => [c.phone, c]));
+    return recents.map((r) => {
+      const c = byPhone.get(r.phone);
+      if (!c) return r;
+      return {
+        ...r,
+        name: c.name || r.name,
+        initials: getInitials(c.name || r.name),
+        photoUri: c.photoUri,
+        giftlyUserId: r.giftlyUserId || c.giftlyUserId,
+        giftlyPhoto: r.giftlyPhoto || c.giftlyPhoto,
+      };
+    });
+  }, [recents, contacts]);
+
+  const filterRows = useCallback(
+    (rows: ContactResult[]) => {
+      const q = query.trim().toLowerCase();
+      const qDigits = query.replace(/\D/g, "");
+      if (!q) return rows;
+      return rows.filter(
+        (c) =>
+          c.name.toLowerCase().includes(q) ||
+          (qDigits && c.phone.includes(qDigits))
+      );
+    },
+    [query]
+  );
 
   const sections = useMemo(() => {
-    const onGiftly = filtered.filter((c) => !!c.giftlyUserId);
-    const others = filtered.filter((c) => !c.giftlyUserId);
+    const filteredContacts = filterRows(contacts);
+    const filteredRecents = filterRows(enrichedRecents);
+    // Hide recents from the contacts list to avoid duplication.
+    const recentPhones = new Set(filteredRecents.map((r) => r.phone));
+    const remaining = filteredContacts.filter((c) => !recentPhones.has(c.phone));
+    const onGiftly = remaining.filter((c) => !!c.giftlyUserId);
+    const others = remaining.filter((c) => !c.giftlyUserId);
     const out: { title: string; data: ContactResult[] }[] = [];
+    if (filteredRecents.length > 0) out.push({ title: "Recent", data: filteredRecents });
     if (onGiftly.length > 0) out.push({ title: "On Giftly", data: onGiftly });
     if (others.length > 0) out.push({ title: "From your contacts", data: others });
     return out;
-  }, [filtered]);
+  }, [contacts, enrichedRecents, filterRows]);
 
   if (Platform.OS === "web") return null;
 

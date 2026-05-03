@@ -208,6 +208,7 @@ router.post("/gifts", requireAuth, async (req, res) => {
       id: giftId,
       senderId: user.id,
       recipientPhone,
+      recipientName: recipientName || null,
       restaurantId,
       items: giftItems,
       message,

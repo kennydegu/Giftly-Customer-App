@@ -8,6 +8,7 @@ export const giftsTable = pgTable("gifts", {
   id: text("id").primaryKey(),
   senderId: text("sender_id").references(() => usersTable.id),
   recipientPhone: text("recipient_phone").notNull(),
+  recipientName: text("recipient_name"),
   recipientId: text("recipient_id").references(() => usersTable.id),
   restaurantId: text("restaurant_id").notNull().references(() => restaurantsTable.id),
   items: jsonb("items").notNull(),
