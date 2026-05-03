@@ -27,6 +27,10 @@ export const usersTable = pgTable("users", {
   shareDietary: boolean("share_dietary").default(true).notNull(),
   shareAllergies: boolean("share_allergies").default(true).notNull(),
   shareFavorites: boolean("share_favorites").default(true).notNull(),
+  // Sensitive-by-default categories: opt-in only (default false) so existing
+  // users don't suddenly start exposing their birthday or gift history.
+  shareBirthday: boolean("share_birthday").default(false).notNull(),
+  shareGiftHistory: boolean("share_gift_history").default(false).notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });

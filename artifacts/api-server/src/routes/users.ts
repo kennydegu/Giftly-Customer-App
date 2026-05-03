@@ -44,6 +44,8 @@ function serializeUser(user: UserRow) {
     shareDietary: user.shareDietary !== false,
     shareAllergies: user.shareAllergies !== false,
     shareFavorites: user.shareFavorites !== false,
+    shareBirthday: user.shareBirthday === true,
+    shareGiftHistory: user.shareGiftHistory === true,
     createdAt: user.createdAt,
   };
 }
@@ -68,6 +70,8 @@ const updateUserSchema = z.object({
   shareDietary: z.boolean().optional(),
   shareAllergies: z.boolean().optional(),
   shareFavorites: z.boolean().optional(),
+  shareBirthday: z.boolean().optional(),
+  shareGiftHistory: z.boolean().optional(),
 });
 
 type UpdateUserInput = z.infer<typeof updateUserSchema>;
@@ -264,6 +268,8 @@ router.get("/users/by-phone/:phone/public-profile", requireAuth, async (req, res
   const shareDietary = target.shareDietary !== false;
   const shareAllergies = target.shareAllergies !== false;
   const shareFavorites = target.shareFavorites !== false;
+  const shareBirthday = target.shareBirthday === true;
+  const shareGiftHistory = target.shareGiftHistory === true;
 
   const [favRestRows, favItemRows] = shareFavorites
     ? await Promise.all([
@@ -286,6 +292,28 @@ router.get("/users/by-phone/:phone/public-profile", requireAuth, async (req, res
     ? await db.select().from(menuItemsTable).where(inArray(menuItemsTable.id, menuItemIds))
     : [];
 
+  // Lightweight gift-history summary: how many gifts the recipient has
+  // accepted (paid or redeemed) — gives the gifter a sense of activity
+  // without exposing senders, amounts, or specific gift contents.
+  let giftsReceived = 0;
+  if (shareGiftHistory) {
+    const received = await db
+      .select({ id: giftsTable.id })
+      .from(giftsTable)
+      .where(and(
+        eq(giftsTable.recipientId, target.id),
+        inArray(giftsTable.status, ["paid", "redeemed"]),
+      ));
+    giftsReceived = received.length;
+  }
+
+  // Birthday is exposed as MM-DD only when shared, so gift-givers can see the
+  // date for occasion-based gifting without learning the recipient's birth year.
+  const birthdayMmDd =
+    shareBirthday && target.birthday
+      ? String(target.birthday).slice(5, 10) // "YYYY-MM-DD" -> "MM-DD"
+      : null;
+
   res.json({
     exists: true,
     sharingEnabled: true,
@@ -294,6 +322,8 @@ router.get("/users/by-phone/:phone/public-profile", requireAuth, async (req, res
     country: shareLocation ? target.country : null,
     dietaryPreferences: shareDietary ? (target.dietaryPreferences || []) : [],
     allergies: shareAllergies ? (target.allergies || []) : [],
+    birthday: birthdayMmDd,
+    giftsReceived: shareGiftHistory ? giftsReceived : null,
     favoriteRestaurants: shareFavorites
       ? restaurants.map((r: RestaurantRow) => ({
           id: r.id,

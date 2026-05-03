@@ -148,6 +148,8 @@ type UpdateUserPayload = {
   shareDietary: boolean;
   shareAllergies: boolean;
   shareFavorites: boolean;
+  shareBirthday: boolean;
+  shareGiftHistory: boolean;
   name?: string;
 };
 
@@ -174,6 +176,9 @@ export default function AccountDetailsScreen() {
   const [shareDietary, setShareDietary] = useState(user?.shareDietary !== false);
   const [shareAllergies, setShareAllergies] = useState(user?.shareAllergies !== false);
   const [shareFavorites, setShareFavorites] = useState(user?.shareFavorites !== false);
+  // Birthday & gift history are sensitive — opt-in (default off).
+  const [shareBirthday, setShareBirthday] = useState(user?.shareBirthday === true);
+  const [shareGiftHistory, setShareGiftHistory] = useState(user?.shareGiftHistory === true);
   const [saving, setSaving] = useState(false);
 
   // Effective visibility = master ON AND per-category ON. Used for badge/copy logic.
@@ -181,12 +186,16 @@ export default function AccountDetailsScreen() {
   const effDietary = favoritesVisible && shareDietary;
   const effAllergies = favoritesVisible && shareAllergies;
   const effFavorites = favoritesVisible && shareFavorites;
+  const effBirthday = favoritesVisible && shareBirthday;
+  const effGiftHistory = favoritesVisible && shareGiftHistory;
 
   const setAllPerCategory = (v: boolean) => {
     setShareLocation(v);
     setShareDietary(v);
     setShareAllergies(v);
     setShareFavorites(v);
+    setShareBirthday(v);
+    setShareGiftHistory(v);
   };
 
   useEffect(() => {
@@ -244,6 +253,8 @@ export default function AccountDetailsScreen() {
         shareDietary,
         shareAllergies,
         shareFavorites,
+        shareBirthday,
+        shareGiftHistory,
       };
       // Server requires name to be non-empty when sent — only include it when set.
       const trimmedName = name.trim();
@@ -366,7 +377,7 @@ export default function AccountDetailsScreen() {
               ))}
             </View>
           </Field>
-          <Field label="Birthday (optional)" badge="private">
+          <Field label="Birthday (optional)" badge={effBirthday ? "conditional-on" : "conditional-off"}>
             <TextInput
               style={styles.input}
               value={birthday}
@@ -528,6 +539,18 @@ export default function AccountDetailsScreen() {
             onChange={setShareFavorites}
             disabled={!favoritesVisible}
           />
+          <ToggleRow
+            text="Birthday (month & day only)"
+            value={shareBirthday}
+            onChange={setShareBirthday}
+            disabled={!favoritesVisible}
+          />
+          <ToggleRow
+            text="Gift history (count only)"
+            value={shareGiftHistory}
+            onChange={setShareGiftHistory}
+            disabled={!favoritesVisible}
+          />
 
           <View style={styles.divider} />
 
@@ -539,10 +562,10 @@ export default function AccountDetailsScreen() {
           </View>
           <BucketItem text="Email address" muted />
           <BucketItem text="Phone number" muted />
-          <BucketItem text="Birthday" muted />
+          <BucketItem text="Birth year (only month & day can be shared above)" muted />
           <BucketItem text="Gender" muted />
           <BucketItem text="Saved payment methods" muted />
-          <BucketItem text="Your gift history" muted />
+          <BucketItem text="Who sent you gifts (only the count can be shared)" muted />
           <BucketItem text="Push notification token" muted />
         </View>
       </ScrollView>

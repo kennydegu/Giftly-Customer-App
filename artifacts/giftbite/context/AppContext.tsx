@@ -25,6 +25,8 @@ export interface User {
   shareDietary?: boolean;
   shareAllergies?: boolean;
   shareFavorites?: boolean;
+  shareBirthday?: boolean;
+  shareGiftHistory?: boolean;
 }
 
 export interface GiftCartItem {
@@ -91,6 +93,8 @@ export interface PublicProfile {
   country?: string | null;
   dietaryPreferences?: string[];
   allergies?: string[];
+  birthday?: string | null; // "MM-DD" when shared, otherwise null
+  giftsReceived?: number | null;
   favoriteRestaurants?: Array<{ id: string; name: string; cuisineType?: string | null; city?: string | null; photos?: string[] | null; priceRange?: string | null }>;
   favoriteMenuItems?: Array<{ id: string; name: string; restaurantId: string; price: number; photo?: string | null; category?: string | null }>;
 }
