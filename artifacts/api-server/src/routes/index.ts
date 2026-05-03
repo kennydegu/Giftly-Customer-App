@@ -12,6 +12,7 @@ import adminRouter from "./admin";
 import pushRouter from "./push";
 import notificationPreferencesRouter from "./notification-preferences";
 import recommendationsRouter from "./recommendations";
+import occasionsRouter from "./occasions";
 import workersRouter from "./workers";
 
 const router: IRouter = Router();
@@ -29,6 +30,7 @@ router.use(adminRouter);
 router.use(pushRouter);
 router.use(notificationPreferencesRouter);
 router.use(recommendationsRouter);
+router.use(occasionsRouter);
 router.use(workersRouter);
 
 export default router;

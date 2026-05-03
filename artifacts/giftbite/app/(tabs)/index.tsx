@@ -20,13 +20,7 @@ import { Colors } from "@/constants/colors";
 import { useApp } from "@/context/AppContext";
 import * as Haptics from "expo-haptics";
 
-const OCCASIONS = [
-  { label: "Birthday", icon: "balloon-outline" as const, color: "#FF6B52" },
-  { label: "Anniversary", icon: "heart-outline" as const, color: "#E91E63" },
-  { label: "Congrats", icon: "star-outline" as const, color: "#F5A623" },
-  { label: "Thank You", icon: "flower-outline" as const, color: "#4CAF50" },
-  { label: "Just Because", icon: "sparkles-outline" as const, color: "#9C27B0" },
-];
+import { OCCASIONS } from "@/constants/occasions";
 
 interface Restaurant {
   id: string;
@@ -166,7 +160,7 @@ export default function HomeScreen() {
               style={[styles.occasionPill, idx < OCCASIONS.length - 1 && styles.occasionPillSpacing]}
               onPress={() => {
                 Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                router.push({ pathname: "/(tabs)/search", params: { occasion: occ.label } });
+                router.push({ pathname: "/occasion/[occasion]", params: { occasion: occ.slug } });
               }}
               activeOpacity={0.85}
             >
