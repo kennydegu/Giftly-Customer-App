@@ -20,6 +20,7 @@ import * as Haptics from "expo-haptics";
 import * as Location from "expo-location";
 import { Colors } from "@/constants/colors";
 import { useApp } from "@/context/AppContext";
+import { LocationPreviewMap } from "@/components/LocationPreviewMap";
 
 const RECENT_KEY = "giftly_recent_locations";
 const MAX_RECENT = 5;
@@ -58,6 +59,7 @@ export default function LocationSearchScreen() {
   const [suggestions, setSuggestions] = useState<LocationSuggestion[]>([]);
   const [suggestLoading, setSuggestLoading] = useState(false);
   const [showSuggestions, setShowSuggestions] = useState(false);
+  const [previewLoc, setPreviewLoc] = useState<{ lat: number; lng: number; label: string } | null>(null);
   const suggestCacheRef = useRef<Map<string, LocationSuggestion[]>>(new Map());
   const suggestReqIdRef = useRef(0);
   const SUGGEST_CACHE_MAX = 50;
@@ -91,6 +93,7 @@ export default function LocationSearchScreen() {
       setSuggestions([]);
       setSuggestLoading(false);
       setShowSuggestions(false);
+      setPreviewLoc(null);
       return;
     }
     const cacheKey = trimmed.toLowerCase();
@@ -100,6 +103,9 @@ export default function LocationSearchScreen() {
       setSuggestions(cached);
       setSuggestLoading(false);
       setShowSuggestions(true);
+      if (cached.length > 0) {
+        setPreviewLoc({ lat: cached[0].lat, lng: cached[0].lng, label: cached[0].label });
+      }
       return;
     }
     setShowSuggestions(true);
@@ -114,6 +120,9 @@ export default function LocationSearchScreen() {
         cacheSuggestions(cacheKey, list);
         if (reqId !== suggestReqIdRef.current) return;
         setSuggestions(list);
+        if (list.length > 0) {
+          setPreviewLoc({ lat: list[0].lat, lng: list[0].lng, label: list[0].label });
+        }
       } catch {
         if (reqId !== suggestReqIdRef.current) return;
         setSuggestions([]);
@@ -140,6 +149,7 @@ export default function LocationSearchScreen() {
     setQuery(s.query);
     setError(null);
     setShowSuggestions(false);
+    setPreviewLoc({ lat: s.lat, lng: s.lng, label: s.label });
     suggestReqIdRef.current++;
     setSuggestLoading(false);
     const loc: RecentLocation = {
@@ -321,6 +331,15 @@ export default function LocationSearchScreen() {
           code.
         </Text>
 
+        {previewLoc && (
+          <View>
+            <LocationPreviewMap lat={previewLoc.lat} lng={previewLoc.lng} label={previewLoc.label} />
+            <Text style={styles.previewLabel} numberOfLines={1}>
+              <Ionicons name="location" size={12} color={Colors.primary} />  {previewLoc.label}
+            </Text>
+          </View>
+        )}
+
         <View style={[styles.inputWrap, error && styles.inputWrapError]}>
           <Ionicons name="location-outline" size={20} color={Colors.light.textMuted} />
           <TextInput
@@ -495,6 +514,14 @@ const styles = StyleSheet.create({
     lineHeight: 20,
   },
   helperBold: { fontFamily: "Inter_600SemiBold", color: Colors.light.text },
+  previewLabel: {
+    fontSize: 12,
+    fontFamily: "Inter_500Medium",
+    color: Colors.light.textSecondary,
+    marginTop: -8,
+    marginBottom: 14,
+    textAlign: "center",
+  },
   inputWrap: {
     flexDirection: "row",
     alignItems: "center",
