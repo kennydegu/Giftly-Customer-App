@@ -101,7 +101,34 @@ export default function ProfileScreen() {
         </View>
       )}
 
-      {/* Sections */}
+      {/* You — preferences gift-givers can see */}
+      <View style={styles.section}>
+        <Text style={styles.sectionTitle}>You</Text>
+        <View style={styles.sectionCard}>
+          <MenuItem
+            icon="person-circle-outline"
+            label="Account Details"
+            subtitle="Name, location, dietary needs & allergies"
+            onPress={() => router.push("/account-details")}
+          />
+          <View style={styles.divider} />
+          <MenuItem
+            icon="heart-outline"
+            label="Favorite Restaurants"
+            subtitle="Spots you love — gift-givers can see these"
+            onPress={() => router.push("/favorites/restaurants")}
+          />
+          <View style={styles.divider} />
+          <MenuItem
+            icon="restaurant-outline"
+            label="Favorite Items"
+            subtitle="Dishes & drinks you'd love to receive"
+            onPress={() => router.push("/favorites/items")}
+          />
+        </View>
+      </View>
+
+      {/* Account */}
       <View style={styles.section}>
         <Text style={styles.sectionTitle}>Account</Text>
         <View style={styles.sectionCard}>
@@ -116,12 +143,6 @@ export default function ProfileScreen() {
             icon="notifications-outline"
             label="Notifications"
             subtitle="Push & SMS preferences"
-            onPress={() => {}}
-          />
-          <View style={styles.divider} />
-          <MenuItem
-            icon="shield-outline"
-            label="Privacy & Security"
             onPress={() => {}}
           />
           <View style={styles.divider} />

@@ -1,5 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import React, { createContext, useContext, useState, useEffect, useMemo, useRef, ReactNode } from "react";
+import React, { createContext, useContext, useState, useEffect, useMemo, useRef, useCallback, ReactNode } from "react";
 import { Platform } from "react-native";
 import { registerForPushNotificationsAsync } from "@/lib/push";
 
@@ -14,6 +14,13 @@ export interface User {
   email?: string | null;
   profilePhoto?: string | null;
   giftBalance?: number;
+  country?: string | null;
+  city?: string | null;
+  gender?: string | null;
+  birthday?: string | null;
+  dietaryPreferences?: string[];
+  allergies?: string[];
+  favoritesVisible?: boolean;
 }
 
 export interface GiftCartItem {
@@ -46,6 +53,25 @@ export interface LastLocation {
   lng: number;
 }
 
+export interface FavoritesState {
+  restaurantIds: string[];
+  menuItemIds: string[];
+  restaurants: any[];
+  menuItems: any[];
+}
+
+export interface PublicProfile {
+  exists: boolean;
+  sharingEnabled?: boolean;
+  name?: string | null;
+  city?: string | null;
+  country?: string | null;
+  dietaryPreferences?: string[];
+  allergies?: string[];
+  favoriteRestaurants?: Array<{ id: string; name: string; cuisineType?: string | null; city?: string | null; photos?: string[] | null; priceRange?: string | null }>;
+  favoriteMenuItems?: Array<{ id: string; name: string; restaurantId: string; price: number; photo?: string | null; category?: string | null }>;
+}
+
 interface AppContextValue {
   user: User | null;
   token: string | null;
@@ -57,6 +83,13 @@ interface AppContextValue {
   resetBrowseFilters: () => void;
   lastLocation: LastLocation | null;
   setLastLocation: (loc: LastLocation | null) => void;
+  favorites: FavoritesState;
+  refreshFavorites: () => Promise<void>;
+  toggleFavoriteRestaurant: (restaurantId: string) => Promise<void>;
+  toggleFavoriteMenuItem: (menuItemId: string) => Promise<void>;
+  isFavoriteRestaurant: (restaurantId: string) => boolean;
+  isFavoriteMenuItem: (menuItemId: string) => boolean;
+  fetchPublicProfile: (e164Phone: string) => Promise<PublicProfile>;
   login: (phone: string, otp: string, name?: string) => Promise<void>;
   logout: () => Promise<void>;
   sendOtp: (phone: string) => Promise<{ otp?: string }>;
@@ -68,12 +101,15 @@ interface AppContextValue {
   apiGet: (path: string) => Promise<any>;
   apiPost: (path: string, body: any) => Promise<any>;
   apiPatch: (path: string, body: any) => Promise<any>;
+  apiDelete: (path: string) => Promise<any>;
 }
 
 const BROWSE_FILTERS_KEY = "giftly_browse_filters";
 const LAST_LOCATION_KEY = "giftly_last_location";
 
 const AppContext = createContext<AppContextValue | null>(null);
+
+const EMPTY_FAVORITES: FavoritesState = { restaurantIds: [], menuItemIds: [], restaurants: [], menuItems: [] };
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
@@ -84,6 +120,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [browseFilters, setBrowseFiltersState] = useState<BrowseFilters>(DEFAULT_BROWSE_FILTERS);
   const [filtersHydrated, setFiltersHydrated] = useState(false);
   const [lastLocation, setLastLocationState] = useState<LastLocation | null>(null);
+  const [favorites, setFavorites] = useState<FavoritesState>(EMPTY_FAVORITES);
+  const tokenRef = useRef<string | null>(null);
+  tokenRef.current = token;
 
   useEffect(() => {
     const restore = async () => {
@@ -102,9 +141,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           try {
             const parsed = JSON.parse(savedFilters);
             setBrowseFiltersState({ ...DEFAULT_BROWSE_FILTERS, ...parsed });
-          } catch {
-            // ignore malformed
-          }
+          } catch {}
         }
         if (savedLocation) {
           try {
@@ -114,9 +151,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
             }
           } catch {}
         }
-      } catch (e) {
-        // ignore
-      } finally {
+      } catch {} finally {
         setFiltersHydrated(true);
         setIsLoading(false);
       }
@@ -129,8 +164,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
     AsyncStorage.setItem(BROWSE_FILTERS_KEY, JSON.stringify(browseFilters)).catch(() => {});
   }, [browseFilters, filtersHydrated]);
 
-  // Register for push notifications once per authenticated user (native only).
-  // Keyed by user.id so a different user (or re-login) re-registers.
   const pushRegisteredForUserRef = useRef<string | null>(null);
   useEffect(() => {
     if (Platform.OS === "web") return;
@@ -146,73 +179,63 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (!expoToken) return;
         await fetch(`${API_BASE}/push-tokens`, {
           method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`,
-          },
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
           body: JSON.stringify({ token: expoToken, platform: Platform.OS }),
         });
-      } catch {
-        // Never break the app over push registration.
-      }
+      } catch {}
     })();
   }, [user, token]);
 
   const setLastLocation = (loc: LastLocation | null) => {
     setLastLocationState(loc);
-    if (loc) {
-      AsyncStorage.setItem(LAST_LOCATION_KEY, JSON.stringify(loc)).catch(() => {});
-    } else {
-      AsyncStorage.removeItem(LAST_LOCATION_KEY).catch(() => {});
-    }
+    if (loc) AsyncStorage.setItem(LAST_LOCATION_KEY, JSON.stringify(loc)).catch(() => {});
+    else AsyncStorage.removeItem(LAST_LOCATION_KEY).catch(() => {});
   };
 
-  const setBrowseFilters = (
-    updater: BrowseFilters | ((prev: BrowseFilters) => BrowseFilters)
-  ) => {
+  const setBrowseFilters = (updater: BrowseFilters | ((prev: BrowseFilters) => BrowseFilters)) => {
     setBrowseFiltersState((prev) =>
       typeof updater === "function" ? (updater as (p: BrowseFilters) => BrowseFilters)(prev) : updater
     );
   };
+  const resetBrowseFilters = () => setBrowseFiltersState(DEFAULT_BROWSE_FILTERS);
 
-  const resetBrowseFilters = () => {
-    setBrowseFiltersState(DEFAULT_BROWSE_FILTERS);
-  };
-
-  const apiGet = async (path: string) => {
+  const apiGet = useCallback(async (path: string) => {
     const headers: Record<string, string> = { "Content-Type": "application/json" };
-    if (token) headers["Authorization"] = `Bearer ${token}`;
+    if (tokenRef.current) headers["Authorization"] = `Bearer ${tokenRef.current}`;
     const res = await fetch(`${API_BASE}${path}`, { headers });
     if (!res.ok) throw new Error(`API error: ${res.status}`);
     return res.json();
-  };
+  }, []);
 
-  const apiPost = async (path: string, body: any) => {
+  const apiPost = useCallback(async (path: string, body: any) => {
     const headers: Record<string, string> = { "Content-Type": "application/json" };
-    if (token) headers["Authorization"] = `Bearer ${token}`;
-    const res = await fetch(`${API_BASE}${path}`, {
-      method: "POST",
-      headers,
-      body: JSON.stringify(body),
-    });
+    if (tokenRef.current) headers["Authorization"] = `Bearer ${tokenRef.current}`;
+    const res = await fetch(`${API_BASE}${path}`, { method: "POST", headers, body: JSON.stringify(body) });
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
       throw new Error(err.error || `API error: ${res.status}`);
     }
     return res.json();
-  };
+  }, []);
 
-  const apiPatch = async (path: string, body: any) => {
+  const apiPatch = useCallback(async (path: string, body: any) => {
     const headers: Record<string, string> = { "Content-Type": "application/json" };
-    if (token) headers["Authorization"] = `Bearer ${token}`;
-    const res = await fetch(`${API_BASE}${path}`, {
-      method: "PATCH",
-      headers,
-      body: JSON.stringify(body),
-    });
+    if (tokenRef.current) headers["Authorization"] = `Bearer ${tokenRef.current}`;
+    const res = await fetch(`${API_BASE}${path}`, { method: "PATCH", headers, body: JSON.stringify(body) });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || `API error: ${res.status}`);
+    }
+    return res.json();
+  }, []);
+
+  const apiDelete = useCallback(async (path: string) => {
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (tokenRef.current) headers["Authorization"] = `Bearer ${tokenRef.current}`;
+    const res = await fetch(`${API_BASE}${path}`, { method: "DELETE", headers });
     if (!res.ok) throw new Error(`API error: ${res.status}`);
     return res.json();
-  };
+  }, []);
 
   const sendOtp = async (phone: string) => {
     const res = await fetch(`${API_BASE}/auth/send-otp`, {
@@ -245,6 +268,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setUser(null);
     setCart([]);
     setCartRestaurantId(null);
+    setFavorites(EMPTY_FAVORITES);
     await AsyncStorage.multiRemove(["giftly_token", "giftly_user"]);
   };
 
@@ -272,9 +296,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   };
 
   const updateCartQuantity = (menuItemId: string, quantity: number) => {
-    setCart((prev) =>
-      prev.map((i) => i.menuItemId === menuItemId ? { ...i, quantity } : i)
-    );
+    setCart((prev) => prev.map((i) => i.menuItemId === menuItemId ? { ...i, quantity } : i));
   };
 
   const clearCart = () => {
@@ -288,31 +310,90 @@ export function AppProvider({ children }: { children: ReactNode }) {
     await AsyncStorage.setItem("giftly_user", JSON.stringify(updated));
   };
 
+  // Refresh full /users/me on login (in case the cached user is missing the new fields).
+  useEffect(() => {
+    if (!token || !user) return;
+    apiGet("/users/me").then((fresh) => {
+      setUser(fresh);
+      AsyncStorage.setItem("giftly_user", JSON.stringify(fresh)).catch(() => {});
+    }).catch(() => {});
+  }, [token]);
+
+  const refreshFavorites = useCallback(async () => {
+    if (!tokenRef.current) {
+      setFavorites(EMPTY_FAVORITES);
+      return;
+    }
+    try {
+      const data = await apiGet("/users/me/favorites");
+      setFavorites(data);
+    } catch {}
+  }, [apiGet]);
+
+  useEffect(() => {
+    if (token) refreshFavorites();
+    else setFavorites(EMPTY_FAVORITES);
+  }, [token, refreshFavorites]);
+
+  const toggleFavoriteRestaurant = useCallback(async (restaurantId: string) => {
+    const isFav = favorites.restaurantIds.includes(restaurantId);
+    // optimistic update
+    setFavorites((prev) => ({
+      ...prev,
+      restaurantIds: isFav
+        ? prev.restaurantIds.filter((id) => id !== restaurantId)
+        : [...prev.restaurantIds, restaurantId],
+    }));
+    try {
+      if (isFav) await apiDelete(`/users/me/favorites/restaurants/${restaurantId}`);
+      else await apiPost(`/users/me/favorites/restaurants/${restaurantId}`, {});
+      await refreshFavorites();
+    } catch {
+      await refreshFavorites();
+    }
+  }, [favorites.restaurantIds, apiDelete, apiPost, refreshFavorites]);
+
+  const toggleFavoriteMenuItem = useCallback(async (menuItemId: string) => {
+    const isFav = favorites.menuItemIds.includes(menuItemId);
+    setFavorites((prev) => ({
+      ...prev,
+      menuItemIds: isFav
+        ? prev.menuItemIds.filter((id) => id !== menuItemId)
+        : [...prev.menuItemIds, menuItemId],
+    }));
+    try {
+      if (isFav) await apiDelete(`/users/me/favorites/menu-items/${menuItemId}`);
+      else await apiPost(`/users/me/favorites/menu-items/${menuItemId}`, {});
+      await refreshFavorites();
+    } catch {
+      await refreshFavorites();
+    }
+  }, [favorites.menuItemIds, apiDelete, apiPost, refreshFavorites]);
+
+  const isFavoriteRestaurant = useCallback((id: string) => favorites.restaurantIds.includes(id), [favorites.restaurantIds]);
+  const isFavoriteMenuItem = useCallback((id: string) => favorites.menuItemIds.includes(id), [favorites.menuItemIds]);
+
+  const fetchPublicProfile = useCallback(async (e164Phone: string): Promise<PublicProfile> => {
+    try {
+      return await apiGet(`/users/by-phone/${encodeURIComponent(e164Phone)}/public-profile`);
+    } catch {
+      return { exists: false };
+    }
+  }, [apiGet]);
+
   const value = useMemo(
     () => ({
-      user,
-      token,
-      isLoading,
-      cart,
-      cartRestaurantId,
-      browseFilters,
-      setBrowseFilters,
-      resetBrowseFilters,
-      lastLocation,
-      setLastLocation,
-      login,
-      logout,
-      sendOtp,
-      addToCart,
-      removeFromCart,
-      updateCartQuantity,
-      clearCart,
-      updateUser,
-      apiGet,
-      apiPost,
-      apiPatch,
+      user, token, isLoading, cart, cartRestaurantId, browseFilters,
+      setBrowseFilters, resetBrowseFilters, lastLocation, setLastLocation,
+      favorites, refreshFavorites, toggleFavoriteRestaurant, toggleFavoriteMenuItem,
+      isFavoriteRestaurant, isFavoriteMenuItem, fetchPublicProfile,
+      login, logout, sendOtp, addToCart, removeFromCart, updateCartQuantity, clearCart,
+      updateUser, apiGet, apiPost, apiPatch, apiDelete,
     }),
-    [user, token, isLoading, cart, cartRestaurantId, browseFilters, lastLocation]
+    [user, token, isLoading, cart, cartRestaurantId, browseFilters, lastLocation, favorites,
+     refreshFavorites, toggleFavoriteRestaurant, toggleFavoriteMenuItem,
+     isFavoriteRestaurant, isFavoriteMenuItem, fetchPublicProfile,
+     apiGet, apiPost, apiPatch, apiDelete]
   );
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

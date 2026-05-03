@@ -37,7 +37,7 @@ const DIETARY_COLORS: Record<string, string> = {
 export default function RestaurantScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const insets = useSafeAreaInsets();
-  const { apiGet, cart, cartRestaurantId, addToCart } = useApp();
+  const { apiGet, cart, cartRestaurantId, addToCart, isFavoriteRestaurant, toggleFavoriteRestaurant, isFavoriteMenuItem, toggleFavoriteMenuItem, user } = useApp();
   const [activeCategory, setActiveCategory] = useState<string | null>(null);
 
   const { data, isLoading } = useQuery({
@@ -91,6 +91,21 @@ export default function RestaurantScreen() {
           >
             <Ionicons name="arrow-back" size={22} color="#fff" />
           </TouchableOpacity>
+          {user && (
+            <TouchableOpacity
+              style={[styles.favBtn, { top: topPad + 8 }]}
+              onPress={() => {
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                toggleFavoriteRestaurant(id!);
+              }}
+            >
+              <Ionicons
+                name={isFavoriteRestaurant(id!) ? "heart" : "heart-outline"}
+                size={22}
+                color={isFavoriteRestaurant(id!) ? Colors.primary : "#fff"}
+              />
+            </TouchableOpacity>
+          )}
         </View>
 
         {/* Restaurant info */}
@@ -192,6 +207,22 @@ export default function RestaurantScreen() {
                   {item.photo && (
                     <View style={styles.itemImageWrapper}>
                       <Image source={{ uri: item.photo }} style={styles.itemImage} resizeMode="cover" />
+                      {user && (
+                        <TouchableOpacity
+                          style={styles.heartBtn}
+                          onPress={(e) => {
+                            e.stopPropagation?.();
+                            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                            toggleFavoriteMenuItem(item.id);
+                          }}
+                        >
+                          <Ionicons
+                            name={isFavoriteMenuItem(item.id) ? "heart" : "heart-outline"}
+                            size={16}
+                            color={isFavoriteMenuItem(item.id) ? Colors.primary : "#fff"}
+                          />
+                        </TouchableOpacity>
+                      )}
                       <TouchableOpacity
                         style={[styles.addBtn, inCart ? styles.addBtnActive : null]}
                         onPress={(e) => {
@@ -255,6 +286,27 @@ const styles = StyleSheet.create({
     height: 40,
     borderRadius: 20,
     backgroundColor: "rgba(0,0,0,0.5)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  favBtn: {
+    position: "absolute",
+    right: 16,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: "rgba(0,0,0,0.5)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  heartBtn: {
+    position: "absolute",
+    top: -6,
+    left: -6,
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: "rgba(0,0,0,0.55)",
     alignItems: "center",
     justifyContent: "center",
   },

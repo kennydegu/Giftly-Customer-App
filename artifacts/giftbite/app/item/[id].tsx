@@ -19,7 +19,7 @@ import * as Haptics from "expo-haptics";
 export default function ItemScreen() {
   const { id, restaurantId } = useLocalSearchParams<{ id: string; restaurantId: string }>();
   const insets = useSafeAreaInsets();
-  const { apiGet, addToCart, cart } = useApp();
+  const { apiGet, addToCart, cart, user, isFavoriteMenuItem, toggleFavoriteMenuItem } = useApp();
   const [quantity, setQuantity] = useState(1);
 
   const { data } = useQuery({
@@ -57,6 +57,21 @@ export default function ItemScreen() {
           <TouchableOpacity style={[styles.backBtn, { top: topPad + 8 }]} onPress={() => router.back()}>
             <Ionicons name="arrow-back" size={22} color="#fff" />
           </TouchableOpacity>
+          {user && id && (
+            <TouchableOpacity
+              style={[styles.favBtn, { top: topPad + 8 }]}
+              onPress={() => {
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                toggleFavoriteMenuItem(id);
+              }}
+            >
+              <Ionicons
+                name={isFavoriteMenuItem(id) ? "heart" : "heart-outline"}
+                size={22}
+                color={isFavoriteMenuItem(id) ? Colors.primary : "#fff"}
+              />
+            </TouchableOpacity>
+          )}
         </View>
 
         {/* Content */}
@@ -151,6 +166,16 @@ const styles = StyleSheet.create({
   backBtn: {
     position: "absolute",
     left: 16,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: "rgba(0,0,0,0.5)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  favBtn: {
+    position: "absolute",
+    right: 16,
     width: 40,
     height: 40,
     borderRadius: 20,

@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import {
   View,
   Text,
@@ -15,7 +15,7 @@ import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { Colors } from "@/constants/colors";
-import { useApp } from "@/context/AppContext";
+import { useApp, type PublicProfile } from "@/context/AppContext";
 import * as Haptics from "expo-haptics";
 import { ContactsPicker } from "@/components/ContactsPicker";
 
@@ -26,7 +26,7 @@ const OCCASIONS = [
 
 export default function GiftBuilderScreen() {
   const insets = useSafeAreaInsets();
-  const { cart, cartRestaurantId, removeFromCart, updateCartQuantity, clearCart, apiGet, apiPost, user } = useApp();
+  const { cart, cartRestaurantId, removeFromCart, updateCartQuantity, clearCart, apiGet, apiPost, user, fetchPublicProfile } = useApp();
   const [recipientPhone, setRecipientPhone] = useState("");
   const [recipientName, setRecipientName] = useState("");
   const [message, setMessage] = useState("");
@@ -34,12 +34,45 @@ export default function GiftBuilderScreen() {
   const [loading, setLoading] = useState(false);
   const [restaurantData, setRestaurantData] = useState<any>(null);
   const [showContacts, setShowContacts] = useState(false);
+  const [recipientProfile, setRecipientProfile] = useState<PublicProfile | null>(null);
+  const [profileLoading, setProfileLoading] = useState(false);
 
   React.useEffect(() => {
     if (cartRestaurantId) {
       apiGet(`/restaurants/${cartRestaurantId}`).then((d) => setRestaurantData(d));
     }
   }, [cartRestaurantId]);
+
+  // Debounced public-profile lookup as the sender types the recipient's phone
+  useEffect(() => {
+    const digits = recipientPhone.replace(/\D/g, "");
+    if (digits.length !== 10) {
+      setRecipientProfile(null);
+      setProfileLoading(false);
+      return;
+    }
+    const e164 = `+1${digits}`;
+    setProfileLoading(true);
+    let cancelled = false;
+    const handle = setTimeout(async () => {
+      try {
+        const profile = await fetchPublicProfile(e164);
+        if (cancelled) return;
+        setRecipientProfile(profile);
+        if (profile.exists && profile.name && !recipientName) {
+          setRecipientName(profile.name);
+        }
+      } finally {
+        if (!cancelled) setProfileLoading(false);
+      }
+    }, 450);
+    return () => {
+      cancelled = true;
+      clearTimeout(handle);
+      setProfileLoading(false);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [recipientPhone]);
 
   const subtotal = cart.reduce((s, i) => s + i.price * i.quantity, 0);
   const fee = subtotal * 0.1;
@@ -204,6 +237,117 @@ export default function GiftBuilderScreen() {
               />
             </View>
           </View>
+          {/* Recipient public-profile panel */}
+          {profileLoading && (
+            <View style={styles.profilePanel}>
+              <ActivityIndicator size="small" color={Colors.primary} />
+              <Text style={styles.profilePanelHint}>Looking up recipient…</Text>
+            </View>
+          )}
+          {!profileLoading && recipientProfile?.exists && (
+            <View style={styles.profilePanel}>
+              <View style={styles.profilePanelHeader}>
+                <Ionicons name="sparkles" size={16} color={Colors.primary} />
+                <Text style={styles.profilePanelTitle}>
+                  {recipientProfile.name ? `${recipientProfile.name}'s preferences` : "Recipient's preferences"}
+                </Text>
+              </View>
+
+              {/* Allergies are always shown, even if sharing disabled */}
+              {recipientProfile.allergies && recipientProfile.allergies.length > 0 && (
+                <View style={styles.profileSection}>
+                  <View style={styles.profileSectionLabel}>
+                    <Ionicons name="warning" size={13} color={Colors.error} />
+                    <Text style={[styles.profileSectionLabelText, { color: Colors.error }]}>Allergies — please avoid</Text>
+                  </View>
+                  <View style={styles.profileChipRow}>
+                    {recipientProfile.allergies.map((a) => (
+                      <View key={a} style={[styles.profileChip, styles.profileChipDanger]}>
+                        <Text style={[styles.profileChipText, { color: Colors.error }]}>{a.replace(/_/g, " ")}</Text>
+                      </View>
+                    ))}
+                  </View>
+                </View>
+              )}
+
+              {recipientProfile.dietaryPreferences && recipientProfile.dietaryPreferences.length > 0 && (
+                <View style={styles.profileSection}>
+                  <Text style={styles.profileSectionLabelText}>Dietary preferences</Text>
+                  <View style={styles.profileChipRow}>
+                    {recipientProfile.dietaryPreferences.map((d) => (
+                      <View key={d} style={styles.profileChip}>
+                        <Text style={styles.profileChipText}>{d}</Text>
+                      </View>
+                    ))}
+                  </View>
+                </View>
+              )}
+
+              {recipientProfile.favoriteRestaurants && recipientProfile.favoriteRestaurants.length > 0 && (
+                <View style={styles.profileSection}>
+                  <Text style={styles.profileSectionLabelText}>★ Favorite restaurants</Text>
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingTop: 4 }}>
+                    {recipientProfile.favoriteRestaurants.map((r) => (
+                      <TouchableOpacity
+                        key={r.id}
+                        style={styles.favCard}
+                        onPress={() => router.push({ pathname: "/restaurant/[id]", params: { id: r.id } })}
+                        activeOpacity={0.85}
+                      >
+                        {r.photos?.[0] && <Image source={{ uri: r.photos[0] }} style={styles.favCardImg} />}
+                        <Text style={styles.favCardTitle} numberOfLines={1}>{r.name}</Text>
+                        <Text style={styles.favCardSub} numberOfLines={1}>{r.cuisineType || ""}</Text>
+                      </TouchableOpacity>
+                    ))}
+                  </ScrollView>
+                </View>
+              )}
+
+              {recipientProfile.favoriteMenuItems && recipientProfile.favoriteMenuItems.length > 0 && (
+                <View style={styles.profileSection}>
+                  <Text style={styles.profileSectionLabelText}>★ Favorite dishes</Text>
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingTop: 4 }}>
+                    {recipientProfile.favoriteMenuItems.map((m) => (
+                      <TouchableOpacity
+                        key={m.id}
+                        style={styles.favCard}
+                        onPress={() => router.push({ pathname: "/item/[id]", params: { id: m.id, restaurantId: m.restaurantId } })}
+                        activeOpacity={0.85}
+                      >
+                        {m.photo && <Image source={{ uri: m.photo }} style={styles.favCardImg} />}
+                        <Text style={styles.favCardTitle} numberOfLines={1}>{m.name}</Text>
+                        <Text style={styles.favCardSub}>${m.price.toFixed(2)}</Text>
+                      </TouchableOpacity>
+                    ))}
+                  </ScrollView>
+                </View>
+              )}
+
+              {recipientProfile.sharingEnabled === false && (
+                <Text style={styles.profilePanelHint}>
+                  This person hasn't shared their favorites publicly — but their allergies are always shown for safety.
+                </Text>
+              )}
+
+              {recipientProfile.sharingEnabled === true &&
+                (!recipientProfile.favoriteRestaurants?.length &&
+                 !recipientProfile.favoriteMenuItems?.length &&
+                 !recipientProfile.dietaryPreferences?.length &&
+                 !recipientProfile.allergies?.length) && (
+                <Text style={styles.profilePanelHint}>
+                  This person hasn't added any favorites yet. Pick something thoughtful!
+                </Text>
+              )}
+            </View>
+          )}
+          {!profileLoading && recipientProfile && !recipientProfile.exists && recipientPhone.replace(/\D/g, "").length === 10 && (
+            <View style={styles.profilePanel}>
+              <Text style={styles.profilePanelHint}>
+                They're not on Giftly yet — we'll text them an invite when you send the gift.
+              </Text>
+            </View>
+          )}
+
           <View style={styles.inputGroup}>
             <Text style={styles.inputLabel}>Recipient's Name (optional)</Text>
             <TextInput
@@ -556,6 +700,51 @@ const styles = StyleSheet.create({
     elevation: 6,
   },
   ctaBtnText: { fontSize: 17, fontFamily: "Inter_700Bold", color: "#fff" },
+  profilePanel: {
+    backgroundColor: Colors.primary + "0D",
+    borderWidth: 1,
+    borderColor: Colors.primary + "33",
+    borderRadius: 14,
+    padding: 14,
+    marginTop: 6,
+    marginBottom: 14,
+    gap: 10,
+  },
+  profilePanelHeader: { flexDirection: "row", alignItems: "center", gap: 6 },
+  profilePanelTitle: {
+    fontSize: 14, fontFamily: "Inter_700Bold", color: Colors.primary,
+  },
+  profilePanelHint: {
+    fontSize: 12, fontFamily: "Inter_400Regular",
+    color: Colors.light.textSecondary, lineHeight: 17,
+  },
+  profileSection: { gap: 6 },
+  profileSectionLabel: { flexDirection: "row", alignItems: "center", gap: 5 },
+  profileSectionLabelText: {
+    fontSize: 12, fontFamily: "Inter_600SemiBold",
+    color: Colors.light.textSecondary, textTransform: "uppercase", letterSpacing: 0.4,
+  },
+  profileChipRow: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+  profileChip: {
+    backgroundColor: "#fff",
+    borderWidth: 1, borderColor: Colors.light.border,
+    paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12,
+  },
+  profileChipDanger: { borderColor: Colors.error + "55", backgroundColor: Colors.error + "10" },
+  profileChipText: {
+    fontSize: 12, fontFamily: "Inter_500Medium", color: Colors.light.textSecondary,
+    textTransform: "capitalize",
+  },
+  favCard: {
+    width: 130,
+    backgroundColor: "#fff",
+    borderRadius: 12,
+    borderWidth: 1, borderColor: Colors.light.border,
+    padding: 8,
+  },
+  favCardImg: { width: "100%", height: 70, borderRadius: 8, marginBottom: 6 },
+  favCardTitle: { fontSize: 13, fontFamily: "Inter_600SemiBold", color: Colors.light.text },
+  favCardSub: { fontSize: 11, fontFamily: "Inter_400Regular", color: Colors.light.textMuted, marginTop: 2 },
   empty: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12, paddingTop: 80 },
   emptyTitle: { fontSize: 22, fontFamily: "Inter_700Bold", color: Colors.light.text },
   emptySubtitle: { fontSize: 15, fontFamily: "Inter_400Regular", color: Colors.light.textSecondary },
