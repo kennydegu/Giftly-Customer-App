@@ -27,15 +27,19 @@ async function stripeFetch(
   method: "GET" | "POST",
   path: string,
   body?: Record<string, string | number | boolean | undefined | null>,
+  opts?: { idempotencyKey?: string },
 ): Promise<any> {
   const url = `${STRIPE_API}${path}`;
-  const init: RequestInit = {
-    method,
-    headers: {
-      Authorization: `Bearer ${key()}`,
-      "Content-Type": "application/x-www-form-urlencoded",
-    },
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${key()}`,
+    "Content-Type": "application/x-www-form-urlencoded",
   };
+  // Stripe guarantees exactly-once semantics for any POST that includes a
+  // stable Idempotency-Key header — replays return the original response
+  // instead of creating a duplicate charge. We thread this through for
+  // payment-intent creation so retries can't double-charge.
+  if (opts?.idempotencyKey) headers["Idempotency-Key"] = opts.idempotencyKey;
+  const init: RequestInit = { method, headers };
   if (body) init.body = form(body);
   const res = await fetch(url, init);
   const json = (await res.json()) as any;
@@ -145,6 +149,7 @@ export async function createPaymentIntent(args: {
   amountCents: number;
   currency?: string;
   metadata?: Record<string, string>;
+  idempotencyKey?: string;
 }): Promise<{ id: string; client_secret: string; status: string; amount: number }> {
   const params: Record<string, string | number | boolean> = {
     amount: args.amountCents,
@@ -155,7 +160,9 @@ export async function createPaymentIntent(args: {
   for (const [k, v] of Object.entries(args.metadata || {})) {
     params[`metadata[${k}]`] = v;
   }
-  return stripeFetch("POST", "/payment_intents", params);
+  return stripeFetch("POST", "/payment_intents", params, {
+    idempotencyKey: args.idempotencyKey,
+  });
 }
 
 export async function retrievePaymentIntent(piId: string): Promise<{
@@ -175,6 +182,7 @@ export async function chargeOffSession(args: {
   amountCents: number;
   currency?: string;
   metadata?: Record<string, string>;
+  idempotencyKey?: string;
 }): Promise<{ id: string; status: string; client_secret?: string }> {
   const params: Record<string, string | number | boolean> = {
     amount: args.amountCents,
@@ -187,5 +195,7 @@ export async function chargeOffSession(args: {
   for (const [k, v] of Object.entries(args.metadata || {})) {
     params[`metadata[${k}]`] = v;
   }
-  return stripeFetch("POST", "/payment_intents", params);
+  return stripeFetch("POST", "/payment_intents", params, {
+    idempotencyKey: args.idempotencyKey,
+  });
 }

@@ -1,5 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { fetchApi, Stats, Restaurant, MenuItem, User, Gift } from "@/lib/api";
+import { fetchApi, Stats, Restaurant, MenuItem, User, Gift, GroupGift } from "@/lib/api";
 
 // Stats
 export function useDashboardStats() {
@@ -130,5 +130,22 @@ export function useRefundGift() {
       body: JSON.stringify({ status: "refunded" }),
     }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["admin", "gifts"] }),
+  });
+}
+
+// Group Gifts
+export function useGroupGifts(params?: { status?: string; page?: number; limit?: number }) {
+  return useQuery({
+    queryKey: ["admin", "group-gifts", params],
+    queryFn: () => {
+      const qsParams = new URLSearchParams();
+      if (params?.status) qsParams.set("status", params.status);
+      if (params?.page != null) qsParams.set("page", String(params.page));
+      if (params?.limit != null) qsParams.set("limit", String(params.limit));
+      const qs = qsParams.toString();
+      return fetchApi<{ groupGifts: GroupGift[]; total: number }>(
+        qs ? `/group-gifts?${qs}` : `/group-gifts`,
+      );
+    },
   });
 }

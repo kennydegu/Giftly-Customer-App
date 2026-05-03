@@ -6,6 +6,7 @@ import {
   Store, 
   Gift, 
   Users, 
+  Users2,
   LogOut,
   Bell
 } from "lucide-react";
@@ -15,6 +16,7 @@ const navItems = [
   { name: "Dashboard", href: "/", icon: LayoutDashboard },
   { name: "Restaurants", href: "/restaurants", icon: Store },
   { name: "Gifts & Orders", href: "/gifts", icon: Gift },
+  { name: "Group Gifts", href: "/group-gifts", icon: Users2 },
   { name: "Users", href: "/users", icon: Users },
 ];
 

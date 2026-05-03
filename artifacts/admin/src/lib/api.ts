@@ -34,6 +34,34 @@ export async function fetchApi<T>(path: string, options: RequestInit = {}): Prom
   return res.json() as Promise<T>;
 }
 
+// Group gift admin types — mirror the API shape from
+// GET /admin/group-gifts (artifacts/api-server/src/routes/admin.ts).
+export interface GroupGiftContribution {
+  id: string;
+  contributorId: string;
+  contributorName: string | null;
+  amount: number;
+  createdAt: string;
+}
+export interface GroupGift {
+  id: string;
+  organizerId: string;
+  organizerName: string | null;
+  organizerPhone: string | null;
+  restaurantId: string;
+  restaurantName: string;
+  recipientPhone: string;
+  recipientName: string | null;
+  targetAmount: number;
+  collectedAmount: number;
+  contributorCount: number;
+  status: "open" | "funded" | "cancelled" | "sent" | "expired";
+  shareCode: string;
+  giftId: string | null;
+  createdAt: string;
+  contributions: GroupGiftContribution[];
+}
+
 // Data Types
 export interface Stats {
   totalGifts: number;

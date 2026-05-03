@@ -5,8 +5,10 @@ import {
   restaurantsTable,
   menuItemsTable,
   usersTable,
+  groupGiftsTable,
+  groupGiftContributionsTable,
 } from "@workspace/db/schema";
-import { eq, ilike, or, desc, count, sql } from "drizzle-orm";
+import { eq, ilike, or, desc, count, sql, inArray } from "drizzle-orm";
 import { geocodeAddress } from "../lib/geocoder";
 
 const router = Router();
@@ -705,6 +707,98 @@ router.patch("/admin/gifts/:id", requireAdmin, async (req, res) => {
     res.json({ gift: await formatGiftAdmin(gift) });
   } catch (err) {
     req.log.error({ err }, "Admin update gift error");
+    res.status(500).json({ error: "Internal server error" });
+  }
+});
+
+// ---------- Group Gifts ----------
+
+router.get("/admin/group-gifts", requireAdmin, async (req, res) => {
+  try {
+    const { status, page = "1", limit = "50" } = req.query as Record<string, string>;
+    const pageN = Math.max(1, Number(page) || 1);
+    const limitN = Math.min(200, Math.max(1, Number(limit) || 50));
+
+    type UserRow = typeof usersTable.$inferSelect;
+    type RestaurantRow = typeof restaurantsTable.$inferSelect;
+    type ContribRow = typeof groupGiftContributionsTable.$inferSelect;
+
+    const all = await db
+      .select()
+      .from(groupGiftsTable)
+      .orderBy(desc(groupGiftsTable.createdAt));
+    const filtered = status ? all.filter((g) => g.status === status) : all;
+    const offset = (pageN - 1) * limitN;
+    const paged = filtered.slice(offset, offset + limitN);
+
+    const ids = paged.map((g) => g.id);
+    const orgIds = [...new Set(paged.map((g) => g.organizerId))];
+    const restIds = [...new Set(paged.map((g) => g.restaurantId))];
+
+    const [orgs, rests, contribs] = (await Promise.all([
+      orgIds.length
+        ? db.select().from(usersTable).where(inArray(usersTable.id, orgIds))
+        : Promise.resolve<UserRow[]>([]),
+      restIds.length
+        ? db.select().from(restaurantsTable).where(inArray(restaurantsTable.id, restIds))
+        : Promise.resolve<RestaurantRow[]>([]),
+      ids.length
+        ? db
+            .select()
+            .from(groupGiftContributionsTable)
+            .where(inArray(groupGiftContributionsTable.groupGiftId, ids))
+        : Promise.resolve<ContribRow[]>([]),
+    ])) as [UserRow[], RestaurantRow[], ContribRow[]];
+
+    const orgMap: Record<string, UserRow> = Object.fromEntries(orgs.map((u) => [u.id, u]));
+    const restMap: Record<string, RestaurantRow> = Object.fromEntries(rests.map((r) => [r.id, r]));
+    // Some contributors may not appear in `orgs` (which is keyed off
+    // organizerIds). Fetch their names too so the contributions list shows
+    // proper attribution rather than just IDs.
+    const extraContribIds = [...new Set(contribs.map((c) => c.contributorId))]
+      .filter((id) => !orgMap[id]);
+    const extraUsers = extraContribIds.length
+      ? await db.select().from(usersTable).where(inArray(usersTable.id, extraContribIds))
+      : [];
+    const userMap: Record<string, UserRow> = { ...orgMap };
+    for (const u of extraUsers) userMap[u.id] = u;
+
+    const contribByPool: Record<string, ContribRow[]> = {};
+    for (const c of contribs) {
+      (contribByPool[c.groupGiftId] = contribByPool[c.groupGiftId] || []).push(c);
+    }
+
+    const groupGifts = paged.map((g) => {
+      const list = (contribByPool[g.id] || []).filter((c) => c.status === "paid");
+      return {
+        id: g.id,
+        organizerId: g.organizerId,
+        organizerName: orgMap[g.organizerId]?.name ?? null,
+        organizerPhone: orgMap[g.organizerId]?.phone ?? null,
+        restaurantId: g.restaurantId,
+        restaurantName: restMap[g.restaurantId]?.name ?? g.restaurantId,
+        recipientPhone: g.recipientPhone,
+        recipientName: g.recipientName,
+        targetAmount: Number(g.targetAmount),
+        collectedAmount: Number(g.collectedAmount),
+        contributorCount: list.length,
+        status: g.status,
+        shareCode: g.shareCode,
+        giftId: g.giftId,
+        createdAt: g.createdAt.toISOString(),
+        contributions: list.map((c) => ({
+          id: c.id,
+          contributorId: c.contributorId,
+          contributorName: userMap[c.contributorId]?.name ?? null,
+          amount: Number(c.amount),
+          createdAt: c.createdAt.toISOString(),
+        })),
+      };
+    });
+
+    res.json({ groupGifts, total: filtered.length, page: pageN, limit: limitN });
+  } catch (err) {
+    req.log.error({ err }, "Admin list group gifts error");
     res.status(500).json({ error: "Internal server error" });
   }
 });

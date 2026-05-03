@@ -14,6 +14,7 @@ import Dashboard from "@/pages/dashboard";
 import Restaurants from "@/pages/restaurants/index";
 import MenuItems from "@/pages/restaurants/menu";
 import Gifts from "@/pages/gifts/index";
+import GroupGifts from "@/pages/group-gifts/index";
 import Users from "@/pages/users/index";
 
 const queryClient = new QueryClient({
@@ -59,6 +60,7 @@ function Router() {
       <Route path="/restaurants"><ProtectedRoute component={Restaurants} /></Route>
       <Route path="/restaurants/:id/menu"><ProtectedRoute component={MenuItems} /></Route>
       <Route path="/gifts"><ProtectedRoute component={Gifts} /></Route>
+      <Route path="/group-gifts"><ProtectedRoute component={GroupGifts} /></Route>
       <Route path="/users"><ProtectedRoute component={Users} /></Route>
       
       <Route component={NotFound} />

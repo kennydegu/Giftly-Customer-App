@@ -15,6 +15,27 @@
       "when": 1746230400000,
       "tag": "0008_add_gift_wrap",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1746316800000,
+      "tag": "0009_add_group_gifts",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1746403200000,
+      "tag": "0010_add_group_gift_qr",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1746489600000,
+      "tag": "0011_add_group_gift_contrib_unique",
+      "breakpoints": true
     }
   ]
 }

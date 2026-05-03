@@ -20,6 +20,7 @@ import QRCode from "react-native-qrcode-svg";
 import { Colors } from "@/constants/colors";
 import { useApp } from "@/context/AppContext";
 import * as Haptics from "expo-haptics";
+import type { GroupGiftListItem } from "@/types/group-gift";
 
 interface GiftItem {
   menuItemId?: string;
@@ -303,6 +304,16 @@ export default function WalletScreen() {
     enabled: !!user,
   });
 
+  // Pull the user's group-gift pools (organized + contributed-to) for the
+  // "Group Gifts" section above the Active/History tabs.
+  const { data: groupGiftsData } = useQuery({
+    queryKey: ["group-gifts", user?.id],
+    queryFn: () => apiGet(`/group-gifts`),
+    enabled: !!user,
+  });
+  const groupGifts = groupGiftsData?.groupGifts || [];
+  const [groupGiftsCollapsed, setGroupGiftsCollapsed] = useState(false);
+
   // Active = paid (ready to redeem). History = redeemed or expired.
   const allGifts: Gift[] = data?.gifts || [];
   const unused = allGifts.filter((g) => g.status === "paid");
@@ -444,6 +455,114 @@ export default function WalletScreen() {
           />
         }
       >
+        {groupGifts.length > 0 && (
+          <View style={styles.groupGiftsSection}>
+            <TouchableOpacity
+              style={styles.groupGiftsHeaderRow}
+              onPress={() => {
+                Haptics.selectionAsync();
+                setGroupGiftsCollapsed((v) => !v);
+              }}
+              activeOpacity={0.7}
+            >
+              <Text style={styles.groupGiftsHeader}>
+                Group Gifts · {groupGifts.length}
+              </Text>
+              <Ionicons
+                name={groupGiftsCollapsed ? "chevron-down" : "chevron-up"}
+                size={18}
+                color={Colors.primary}
+              />
+            </TouchableOpacity>
+            {!groupGiftsCollapsed && (groupGifts as GroupGiftListItem[]).map((gg) => {
+              const target = Number(gg.targetAmount || 0);
+              const collected = Number(gg.collectedAmount || 0);
+              const pct = target > 0 ? Math.min(100, Math.round((collected / target) * 100)) : 0;
+              const isOrganizer = gg.role === "organizer";
+              const statusLabel =
+                gg.status === "open" ? "Collecting"
+                : gg.status === "funded" ? "Funded"
+                : gg.status === "sent" ? "Sent"
+                : gg.status === "cancelled" ? "Cancelled"
+                : gg.status === "expired" ? "Expired"
+                : gg.status;
+              return (
+                <TouchableOpacity
+                  key={gg.id}
+                  style={styles.groupGiftCard}
+                  onPress={() => {
+                    Haptics.selectionAsync();
+                    if (isOrganizer) {
+                      router.push({ pathname: "/group-gift-share", params: { shareCode: gg.shareCode } });
+                    } else {
+                      router.push({ pathname: "/group-gift/[shareCode]", params: { shareCode: gg.shareCode } });
+                    }
+                  }}
+                  activeOpacity={0.85}
+                >
+                  <View style={styles.groupGiftHeader}>
+                    <View style={[styles.iconBg, { backgroundColor: Colors.primary + "15" }]}>
+                      <Ionicons name="people" size={20} color={Colors.primary} />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.groupGiftTitle} numberOfLines={1}>
+                        {gg.restaurantName}
+                      </Text>
+                      <Text style={styles.groupGiftSub} numberOfLines={1}>
+                        {isOrganizer
+                          ? `For ${gg.recipientName || "a friend"}`
+                          : `Started by ${gg.organizer?.name || "a friend"}`}
+                      </Text>
+                    </View>
+                    <View style={styles.groupGiftRolePill}>
+                      <Text style={styles.groupGiftRolePillText}>
+                        {(isOrganizer ? "You · " : "Joined · ") + statusLabel}
+                      </Text>
+                    </View>
+                  </View>
+                  <View style={styles.groupGiftProgressRow}>
+                    <Text style={styles.groupGiftAmount}>
+                      ${collected.toFixed(2)}
+                      <Text style={styles.groupGiftAmountSub}> of ${target.toFixed(2)}</Text>
+                    </Text>
+                    <Text style={styles.groupGiftMeta}>
+                      {pct}% · {gg.contributorCount} {gg.contributorCount === 1 ? "friend" : "friends"}
+                    </Text>
+                  </View>
+                  <View style={styles.groupGiftTrack}>
+                    <View style={[styles.groupGiftFill, { width: `${pct}%` }]} />
+                  </View>
+                  <View style={styles.groupGiftActions}>
+                    {isOrganizer ? (
+                      <>
+                        <View style={styles.groupGiftActionPill}>
+                          <Ionicons name="share-outline" size={13} color={Colors.primary} />
+                          <Text style={styles.groupGiftActionText}>Share</Text>
+                        </View>
+                        {collected > 0 && (
+                          <View style={[styles.groupGiftActionPill, { backgroundColor: Colors.success + "15" }]}>
+                            <Ionicons name="send" size={13} color={Colors.success} />
+                            <Text style={[styles.groupGiftActionText, { color: Colors.success }]}>
+                              Send Now
+                            </Text>
+                          </View>
+                        )}
+                      </>
+                    ) : (
+                      <View style={styles.groupGiftActionPill}>
+                        <Ionicons name="cash-outline" size={13} color={Colors.primary} />
+                        <Text style={styles.groupGiftActionText}>
+                          You chipped in ${Number(gg.myContribution || 0).toFixed(2)}
+                        </Text>
+                      </View>
+                    )}
+                  </View>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        )}
+
         {isLoading ? (
           <ActivityIndicator color={Colors.primary} style={{ marginTop: 60 }} />
         ) : tab === "active" ? (
@@ -486,6 +605,62 @@ export default function WalletScreen() {
 }
 
 const styles = StyleSheet.create({
+  groupGiftsSection: {
+    backgroundColor: Colors.primary + "08",
+    borderWidth: 1,
+    borderColor: Colors.primary + "22",
+    borderRadius: 16,
+    padding: 14,
+    gap: 10,
+    marginBottom: 6,
+  },
+  groupGiftsHeaderRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+  },
+  groupGiftsHeader: {
+    fontSize: 13,
+    fontFamily: "Inter_700Bold",
+    color: Colors.primary,
+    textTransform: "uppercase",
+    letterSpacing: 0.5,
+  },
+  groupGiftCard: {
+    backgroundColor: "#fff",
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: Colors.light.border,
+    padding: 14,
+    gap: 8,
+  },
+  groupGiftHeader: { flexDirection: "row", alignItems: "center", gap: 10 },
+  groupGiftTitle: { fontSize: 15, fontFamily: "Inter_700Bold", color: Colors.light.text },
+  groupGiftSub: { fontSize: 12, fontFamily: "Inter_500Medium", color: Colors.light.textSecondary, marginTop: 2 },
+  groupGiftRolePill: {
+    backgroundColor: Colors.primary + "15",
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 999,
+  },
+  groupGiftRolePillText: { fontSize: 11, fontFamily: "Inter_700Bold", color: Colors.primary },
+  groupGiftProgressRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "baseline" },
+  groupGiftAmount: { fontSize: 16, fontFamily: "Inter_700Bold", color: Colors.primary },
+  groupGiftAmountSub: { fontSize: 12, fontFamily: "Inter_500Medium", color: Colors.light.textSecondary },
+  groupGiftMeta: { fontSize: 11, fontFamily: "Inter_600SemiBold", color: Colors.light.textMuted },
+  groupGiftTrack: { height: 8, backgroundColor: Colors.light.surface, borderRadius: 4, overflow: "hidden" },
+  groupGiftFill: { height: "100%", backgroundColor: Colors.primary },
+  groupGiftActions: { flexDirection: "row", gap: 8, flexWrap: "wrap" },
+  groupGiftActionPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    backgroundColor: Colors.primary + "15",
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+  },
+  groupGiftActionText: { fontSize: 11, fontFamily: "Inter_700Bold", color: Colors.primary },
   container: { flex: 1, backgroundColor: Colors.light.background },
   header: {
     paddingHorizontal: 20,

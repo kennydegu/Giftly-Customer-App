@@ -104,6 +104,13 @@ export default function GiftBuilderScreen() {
   const [coverArtTheme, setCoverArtTheme] = useState<string>(() => themeIdForOccasion(""));
   const [voiceMemo, setVoiceMemo] = useState<RecordedMemo | null>(null);
   const [coverArtTouched, setCoverArtTouched] = useState(false);
+  // Group-gift mode: when true, the sender is starting a pool that friends
+  // chip into. They don't get charged at this step; instead the CTA creates
+  // the pool and routes to the share screen.
+  const [giftMode, setGiftMode] = useState<"solo" | "group">("solo");
+  // Editable funding target for group mode. Empty string means "use the
+  // computed item total" — we resolve this lazily on submit.
+  const [groupTarget, setGroupTarget] = useState<string>("");
 
   // When the sender picks an occasion (and hasn't already manually picked a
   // cover), suggest a matching theme so the wrap auto-aligns with the vibe.
@@ -213,6 +220,49 @@ export default function GiftBuilderScreen() {
     return `+1${digits}`;
   };
 
+  // Start a group-gift pool. Skips voice-memo upload and birthday scheduling
+  // (out of scope for v1 group gifts) and routes to the share screen instead
+  // of checkout — the organizer doesn't pay anything here.
+  const handleStartGroup = async () => {
+    const digits = recipientPhone.replace(/\D/g, "");
+    if (digits.length !== 10) {
+      Alert.alert("Missing info", "Please enter a valid recipient phone number");
+      return;
+    }
+    if (!user) {
+      Alert.alert("Sign in required", "Please sign in to start a group gift");
+      router.push("/(auth)/login");
+      return;
+    }
+    const parsedTarget = groupTarget.trim() ? Number(groupTarget) : NaN;
+    const targetAmount = Number.isFinite(parsedTarget) && parsedTarget > 0
+      ? parsedTarget
+      : total;
+    setLoading(true);
+    try {
+      const result = await apiPost("/group-gifts", {
+        restaurantId: cartRestaurantId,
+        recipientPhone: getE164(),
+        recipientName: recipientName || undefined,
+        message: message || undefined,
+        occasion: occasion || undefined,
+        items: cart.map((i) => ({ menuItemId: i.menuItemId, quantity: i.quantity })),
+        targetAmount,
+      });
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      clearCart();
+      router.replace({
+        pathname: "/group-gift-share",
+        params: { shareCode: result.groupGift?.shareCode },
+      });
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "Failed to start group gift";
+      Alert.alert("Error", msg);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const handleCheckout = async () => {
     const digits = recipientPhone.replace(/\D/g, "");
     if (digits.length !== 10) {
@@ -305,6 +355,44 @@ export default function GiftBuilderScreen() {
             <Ionicons name="arrow-back" size={24} color={Colors.light.text} />
           </TouchableOpacity>
           <Text style={styles.headerTitle}>Build Your Gift</Text>
+        </View>
+
+        {/* Solo / Group mode toggle */}
+        <View style={styles.modeToggleWrap}>
+          <TouchableOpacity
+            style={[styles.modeChip, giftMode === "solo" && styles.modeChipActive]}
+            onPress={() => {
+              Haptics.selectionAsync();
+              setGiftMode("solo");
+            }}
+            activeOpacity={0.85}
+          >
+            <Ionicons
+              name="person"
+              size={14}
+              color={giftMode === "solo" ? "#fff" : Colors.light.textSecondary}
+            />
+            <Text style={[styles.modeChipText, giftMode === "solo" && styles.modeChipTextActive]}>
+              Solo Gift
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.modeChip, giftMode === "group" && styles.modeChipActive]}
+            onPress={() => {
+              Haptics.selectionAsync();
+              setGiftMode("group");
+            }}
+            activeOpacity={0.85}
+          >
+            <Ionicons
+              name="people"
+              size={14}
+              color={giftMode === "group" ? "#fff" : Colors.light.textSecondary}
+            />
+            <Text style={[styles.modeChipText, giftMode === "group" && styles.modeChipTextActive]}>
+              Group Gift
+            </Text>
+          </TouchableOpacity>
         </View>
 
         {/* Restaurant banner */}
@@ -734,6 +822,29 @@ export default function GiftBuilderScreen() {
           />
         </View>
 
+        {giftMode === "group" && (
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>Funding target</Text>
+            <Text style={styles.groupTargetHint}>
+              How much do you want to collect from the group? Defaults to the item total — adjust if you want to pad it.
+            </Text>
+            <View style={styles.groupTargetRow}>
+              <Text style={styles.groupTargetCurrency}>$</Text>
+              <TextInput
+                style={styles.groupTargetInput}
+                value={groupTarget}
+                onChangeText={(t) => setGroupTarget(t.replace(/[^0-9.]/g, ""))}
+                placeholder={total.toFixed(2)}
+                placeholderTextColor={Colors.light.textMuted}
+                keyboardType="decimal-pad"
+              />
+            </View>
+            <Text style={styles.groupTargetHint}>
+              Heads-up: contributions are non-refundable in v1, even if the pool is cancelled.
+            </Text>
+          </View>
+        )}
+
         {/* Price breakdown */}
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Summary</Text>
@@ -772,9 +883,19 @@ export default function GiftBuilderScreen() {
         onLayout={(e) => setCtaHeight(e.nativeEvent.layout.height)}
         style={[styles.cta, { paddingBottom: insets.bottom + (Platform.OS === "web" ? 34 : 16) }]}
       >
-        <TouchableOpacity style={styles.ctaBtn} onPress={handleCheckout} disabled={loading} activeOpacity={0.9}>
+        <TouchableOpacity
+          style={styles.ctaBtn}
+          onPress={giftMode === "group" ? handleStartGroup : handleCheckout}
+          disabled={loading}
+          activeOpacity={0.9}
+        >
           {loading ? (
             <ActivityIndicator color="#fff" />
+          ) : giftMode === "group" ? (
+            <>
+              <Ionicons name="people" size={20} color="#fff" />
+              <Text style={styles.ctaBtnText}>Start Group Gift</Text>
+            </>
           ) : (
             <>
               <Ionicons name="card-outline" size={20} color="#fff" />
@@ -1172,6 +1293,63 @@ const styles = StyleSheet.create({
     elevation: 6,
   },
   ctaBtnText: { fontSize: 17, fontFamily: "Inter_700Bold", color: "#fff" },
+  modeToggleWrap: {
+    flexDirection: "row",
+    gap: 8,
+    paddingHorizontal: 20,
+    paddingTop: 8,
+    paddingBottom: 4,
+  },
+  modeChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: Colors.light.border,
+    backgroundColor: Colors.light.card,
+  },
+  modeChipActive: {
+    backgroundColor: Colors.primary,
+    borderColor: Colors.primary,
+  },
+  modeChipText: {
+    fontSize: 13,
+    fontFamily: "Inter_600SemiBold",
+    color: Colors.light.textSecondary,
+  },
+  modeChipTextActive: { color: "#fff" },
+  groupTargetRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: Colors.light.card,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: Colors.light.border,
+    paddingHorizontal: 16,
+    height: 52,
+    gap: 6,
+    marginVertical: 10,
+  },
+  groupTargetCurrency: {
+    fontSize: 18,
+    fontFamily: "Inter_700Bold",
+    color: Colors.light.text,
+  },
+  groupTargetInput: {
+    flex: 1,
+    fontSize: 18,
+    fontFamily: "Inter_600SemiBold",
+    color: Colors.light.text,
+  },
+  groupTargetHint: {
+    fontSize: 12,
+    fontFamily: "Inter_400Regular",
+    color: Colors.light.textSecondary,
+    lineHeight: 17,
+  },
   profilePanel: {
     backgroundColor: Colors.primary + "0D",
     borderWidth: 1,
