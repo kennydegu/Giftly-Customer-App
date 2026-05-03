@@ -9,6 +9,7 @@ import {
   getPushTokenForUserId,
   getPushTokenForPhone,
 } from "../lib/push";
+import { sendSms } from "../lib/sms";
 
 const router = Router();
 
@@ -224,10 +225,10 @@ router.post("/gifts", requireAuth, async (req, res) => {
       checkNumber: isTab ? (checkNumber || undefined) : undefined,
     });
 
-    // Send SMS to recipient if Twilio is configured.
-    // Both gift types send the same friendly download prompt so non-app
-    // recipients always get a clear way to claim their gift.
-    if (process.env.TWILIO_ACCOUNT_SID) {
+    // Send SMS to recipient. Both gift types send the same friendly download
+    // prompt so non-app recipients always get a clear way to claim their gift.
+    // Failures are logged but never block the gift creation response.
+    {
       const downloadUrl = process.env.GIFTLY_DOWNLOAD_URL || "https://giftly.app/download";
       const giftLink = `https://giftly.app/gift/${giftId}`;
       const senderName = user.name || "Someone";
@@ -235,7 +236,9 @@ router.post("/gifts", requireAuth, async (req, res) => {
         ? `is covering your tab at ${restaurant.name}`
         : `sent you a gift at ${restaurant.name}`;
       const smsBody = `${senderName} ${what} on Giftly! Download the app to claim it: ${downloadUrl} (Gift link: ${giftLink})`;
-      req.log.info({ recipientPhone, smsBody }, "Gift SMS would be sent");
+      void sendSms(recipientPhone, smsBody, req.log).catch((err) => {
+        req.log.error({ err, recipientPhone }, "Gift SMS send threw");
+      });
     }
 
     const [gift] = await db.select().from(giftsTable).where(eq(giftsTable.id, giftId)).limit(1);
