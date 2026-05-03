@@ -21,6 +21,10 @@ export interface User {
   dietaryPreferences?: string[];
   allergies?: string[];
   favoritesVisible?: boolean;
+  shareLocation?: boolean;
+  shareDietary?: boolean;
+  shareAllergies?: boolean;
+  shareFavorites?: boolean;
 }
 
 export interface GiftCartItem {

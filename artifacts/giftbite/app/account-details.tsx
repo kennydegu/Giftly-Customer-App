@@ -77,7 +77,7 @@ const BADGE_CONFIG: Record<
     fg: Colors.primary,
     border: Colors.primary + "40",
     explainer:
-      "Right now this is visible to gift-givers because Share Favorites is ON. Turn the toggle off in Privacy & Sharing to hide it.",
+      "Visible to gift-givers right now. Both the master Share toggle and this category's individual toggle in Privacy & Sharing are on. Turn either off to hide it.",
   },
   "conditional-off": {
     icon: "lock-closed",
@@ -86,7 +86,7 @@ const BADGE_CONFIG: Record<
     fg: Colors.light.textSecondary,
     border: Colors.light.border,
     explainer:
-      "Hidden from gift-givers because Share Favorites is OFF. Turn the toggle on in Privacy & Sharing to share it.",
+      "Hidden from gift-givers. Either the master Share toggle is off, or you turned this category off individually in Privacy & Sharing. Turn both on to share it.",
   },
   private: {
     icon: "lock-closed",
@@ -144,6 +144,10 @@ type UpdateUserPayload = {
   dietaryPreferences: string[];
   allergies: string[];
   favoritesVisible: boolean;
+  shareLocation: boolean;
+  shareDietary: boolean;
+  shareAllergies: boolean;
+  shareFavorites: boolean;
   name?: string;
 };
 
@@ -166,7 +170,24 @@ export default function AccountDetailsScreen() {
   const [allergies, setAllergies] = useState<string[]>(user?.allergies || []);
   const [otherAllergy, setOtherAllergy] = useState("");
   const [favoritesVisible, setFavoritesVisible] = useState(user?.favoritesVisible !== false);
+  const [shareLocation, setShareLocation] = useState(user?.shareLocation !== false);
+  const [shareDietary, setShareDietary] = useState(user?.shareDietary !== false);
+  const [shareAllergies, setShareAllergies] = useState(user?.shareAllergies !== false);
+  const [shareFavorites, setShareFavorites] = useState(user?.shareFavorites !== false);
   const [saving, setSaving] = useState(false);
+
+  // Effective visibility = master ON AND per-category ON. Used for badge/copy logic.
+  const effLocation = favoritesVisible && shareLocation;
+  const effDietary = favoritesVisible && shareDietary;
+  const effAllergies = favoritesVisible && shareAllergies;
+  const effFavorites = favoritesVisible && shareFavorites;
+
+  const setAllPerCategory = (v: boolean) => {
+    setShareLocation(v);
+    setShareDietary(v);
+    setShareAllergies(v);
+    setShareFavorites(v);
+  };
 
   useEffect(() => {
     // Compute "other" allergies (anything not in the canonical list)
@@ -219,6 +240,10 @@ export default function AccountDetailsScreen() {
         dietaryPreferences: dietary,
         allergies: finalAllergies,
         favoritesVisible,
+        shareLocation,
+        shareDietary,
+        shareAllergies,
+        shareFavorites,
       };
       // Server requires name to be non-empty when sent — only include it when set.
       const trimmedName = name.trim();
@@ -304,9 +329,9 @@ export default function AccountDetailsScreen() {
         </View>
 
         {/* Location */}
-        <SectionHeader label="Location" badge={favoritesVisible ? "conditional-on" : "conditional-off"} />
+        <SectionHeader label="Location" badge={effLocation ? "conditional-on" : "conditional-off"} />
         <View style={styles.card}>
-          <Field label="City" badge={favoritesVisible ? "conditional-on" : "conditional-off"}>
+          <Field label="City" badge={effLocation ? "conditional-on" : "conditional-off"}>
             <TextInput
               style={styles.input}
               value={city}
@@ -315,7 +340,7 @@ export default function AccountDetailsScreen() {
               placeholderTextColor={Colors.light.textMuted}
             />
           </Field>
-          <Field label="Country" badge={favoritesVisible ? "conditional-on" : "conditional-off"}>
+          <Field label="Country" badge={effLocation ? "conditional-on" : "conditional-off"}>
             <TextInput
               style={styles.input}
               value={country}
@@ -355,12 +380,14 @@ export default function AccountDetailsScreen() {
         </View>
 
         {/* Dietary */}
-        <SectionHeader label="Dietary preferences" badge={favoritesVisible ? "conditional-on" : "conditional-off"} />
+        <SectionHeader label="Dietary preferences" badge={effDietary ? "conditional-on" : "conditional-off"} />
         <View style={styles.card}>
           <Text style={styles.helper}>
-            {favoritesVisible
+            {effDietary
               ? "Gift-givers can see this so they don't pick something you can't enjoy."
-              : "Hidden from gift-givers because Share Favorites is off. Turn it on below to share."}
+              : !favoritesVisible
+                ? "Hidden — the master Share toggle below is off."
+                : "Hidden — you turned off the Dietary toggle below."}
           </Text>
           <View style={[styles.chipRow, { marginTop: 10 }]}>
             {DIETARY_OPTIONS.map((d) => (
@@ -375,12 +402,14 @@ export default function AccountDetailsScreen() {
         </View>
 
         {/* Allergies */}
-        <SectionHeader label="Allergies" badge={favoritesVisible ? "conditional-on" : "conditional-off"} />
+        <SectionHeader label="Allergies" badge={effAllergies ? "conditional-on" : "conditional-off"} />
         <View style={styles.card}>
           <Text style={styles.helper}>
-            {favoritesVisible
-              ? "Shared with gift-givers so they avoid anything unsafe. Turn off Share Favorites below to hide."
-              : "Hidden from gift-givers because Share Favorites is off — they won't see your allergies until you turn it back on."}
+            {effAllergies
+              ? "Shared with gift-givers so they avoid anything unsafe."
+              : !favoritesVisible
+                ? "Hidden — the master Share toggle below is off."
+                : "Hidden — you turned off the Allergies toggle below. Gift-givers won't see your allergies."}
           </Text>
           <View style={[styles.chipRow, { marginTop: 10 }]}>
             {ALLERGY_OPTIONS.map((a) => (
@@ -418,9 +447,10 @@ export default function AccountDetailsScreen() {
         >
           <View style={styles.toggleRow}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.toggleLabel}>Share favorites with gift-givers</Text>
+              <Text style={styles.toggleLabel}>Share my profile with gift-givers</Text>
               <Text style={styles.helper}>
-                Controls the "Shared when ON" list below. Other categories are unaffected.
+                Master switch. When off, none of the categories below are shared — no
+                matter what their individual toggles say.
               </Text>
             </View>
             <Switch
@@ -443,7 +473,7 @@ export default function AccountDetailsScreen() {
 
           <View style={styles.bucketHeaderRow}>
             <Ionicons
-              name={favoritesVisible ? "earth" : "eye-off"}
+              name={favoritesVisible ? "options" : "eye-off"}
               size={14}
               color={favoritesVisible ? Colors.primary : Colors.light.textSecondary}
             />
@@ -453,14 +483,51 @@ export default function AccountDetailsScreen() {
                 { color: favoritesVisible ? Colors.primary : Colors.light.textSecondary },
               ]}
             >
-              Shared when toggle is ON  ·  currently {favoritesVisible ? "ON" : "OFF"}
+              {favoritesVisible ? "Customize what gift-givers see" : "Hidden — master switch is OFF"}
             </Text>
           </View>
-          <BucketItem text="City & country" muted={!favoritesVisible} />
-          <BucketItem text="Dietary preferences" muted={!favoritesVisible} />
-          <BucketItem text="Allergies" muted={!favoritesVisible} />
-          <BucketItem text="Favorite restaurants" muted={!favoritesVisible} />
-          <BucketItem text="Favorite dishes & drinks" muted={!favoritesVisible} />
+          <View style={[styles.quickActionsRow, !favoritesVisible && { opacity: 0.45 }]}>
+            <TouchableOpacity
+              onPress={() => { Haptics.selectionAsync(); setAllPerCategory(true); }}
+              style={styles.quickActionBtn}
+              activeOpacity={0.8}
+              disabled={!favoritesVisible}
+            >
+              <Text style={styles.quickActionText}>Share all</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              onPress={() => { Haptics.selectionAsync(); setAllPerCategory(false); }}
+              style={styles.quickActionBtn}
+              activeOpacity={0.8}
+              disabled={!favoritesVisible}
+            >
+              <Text style={styles.quickActionText}>Hide all</Text>
+            </TouchableOpacity>
+          </View>
+          <ToggleRow
+            text="City & country"
+            value={shareLocation}
+            onChange={setShareLocation}
+            disabled={!favoritesVisible}
+          />
+          <ToggleRow
+            text="Dietary preferences"
+            value={shareDietary}
+            onChange={setShareDietary}
+            disabled={!favoritesVisible}
+          />
+          <ToggleRow
+            text="Allergies"
+            value={shareAllergies}
+            onChange={setShareAllergies}
+            disabled={!favoritesVisible}
+          />
+          <ToggleRow
+            text="Favorite restaurants & dishes"
+            value={shareFavorites}
+            onChange={setShareFavorites}
+            disabled={!favoritesVisible}
+          />
 
           <View style={styles.divider} />
 
@@ -515,6 +582,49 @@ function BucketItem({ text, muted = false }: { text: string; muted?: boolean }) 
   );
 }
 
+function ToggleRow({
+  text,
+  value,
+  onChange,
+  disabled = false,
+}: {
+  text: string;
+  value: boolean;
+  onChange: (v: boolean) => void;
+  disabled?: boolean;
+}) {
+  const effectivelyOn = value && !disabled;
+  return (
+    <View style={[styles.toggleItemRow, disabled && { opacity: 0.55 }]}>
+      <View style={styles.toggleItemLabelWrap}>
+        <Ionicons
+          name={effectivelyOn ? "checkmark-circle" : "remove-circle-outline"}
+          size={15}
+          color={effectivelyOn ? Colors.primary : Colors.light.textMuted}
+        />
+        <Text
+          style={[
+            styles.bucketItemText,
+            !effectivelyOn && { color: Colors.light.textSecondary },
+          ]}
+        >
+          {text}
+        </Text>
+      </View>
+      <Switch
+        value={value}
+        disabled={disabled}
+        onValueChange={(v) => { Haptics.selectionAsync(); onChange(v); }}
+        trackColor={{ false: Colors.light.border, true: Colors.primary }}
+        thumbColor="#fff"
+        // RN switches render large by default; scale down a touch so the row
+        // doesn't dominate vertically.
+        style={Platform.OS === "ios" ? { transform: [{ scale: 0.85 }] } : undefined}
+      />
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: Colors.light.background },
   empty: { textAlign: "center", color: Colors.light.textMuted, fontFamily: "Inter_400Regular" },
@@ -563,6 +673,26 @@ const styles = StyleSheet.create({
   },
   bucketItemText: {
     fontSize: 14, fontFamily: "Inter_500Medium", color: Colors.light.text,
+  },
+  toggleItemRow: {
+    flexDirection: "row", alignItems: "center", justifyContent: "space-between",
+    paddingVertical: 6, paddingLeft: 2, gap: 12,
+  },
+  toggleItemLabelWrap: {
+    flexDirection: "row", alignItems: "center", gap: 8, flex: 1,
+  },
+  quickActionsRow: {
+    flexDirection: "row", gap: 8, marginBottom: 6, marginLeft: 2,
+  },
+  quickActionBtn: {
+    paddingHorizontal: 10, paddingVertical: 5,
+    borderRadius: 999, borderWidth: 1,
+    borderColor: Colors.primary + "40",
+    backgroundColor: Colors.primary + "10",
+  },
+  quickActionText: {
+    fontSize: 11, fontFamily: "Inter_600SemiBold",
+    color: Colors.primary, letterSpacing: 0.2,
   },
   card: {
     backgroundColor: Colors.light.card, borderRadius: 18,

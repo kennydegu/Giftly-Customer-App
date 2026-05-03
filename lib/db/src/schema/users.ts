@@ -20,6 +20,13 @@ export const usersTable = pgTable("users", {
   dietaryPreferences: text("dietary_preferences").array(),
   allergies: text("allergies").array(),
   favoritesVisible: boolean("favorites_visible").default(true),
+  // Per-category sharing flags. Only meaningful when favoritesVisible is true
+  // (favoritesVisible acts as the master kill switch). Each defaults to true
+  // so existing users keep their current behavior after migration.
+  shareLocation: boolean("share_location").default(true).notNull(),
+  shareDietary: boolean("share_dietary").default(true).notNull(),
+  shareAllergies: boolean("share_allergies").default(true).notNull(),
+  shareFavorites: boolean("share_favorites").default(true).notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });

@@ -40,6 +40,10 @@ function serializeUser(user: UserRow) {
     dietaryPreferences: user.dietaryPreferences || [],
     allergies: user.allergies || [],
     favoritesVisible: user.favoritesVisible !== false,
+    shareLocation: user.shareLocation !== false,
+    shareDietary: user.shareDietary !== false,
+    shareAllergies: user.shareAllergies !== false,
+    shareFavorites: user.shareFavorites !== false,
     createdAt: user.createdAt,
   };
 }
@@ -60,6 +64,10 @@ const updateUserSchema = z.object({
   // Allow custom allergies (e.g. "Other" free-text), validated as short strings.
   allergies: z.array(z.string().min(1).max(50)).max(20).optional(),
   favoritesVisible: z.boolean().optional(),
+  shareLocation: z.boolean().optional(),
+  shareDietary: z.boolean().optional(),
+  shareAllergies: z.boolean().optional(),
+  shareFavorites: z.boolean().optional(),
 });
 
 type UpdateUserInput = z.infer<typeof updateUserSchema>;
@@ -250,14 +258,23 @@ router.get("/users/by-phone/:phone/public-profile", requireAuth, async (req, res
     return;
   }
 
-  const [favRestRows, favItemRows] = await Promise.all([
-    db.select({ restaurantId: userFavoriteRestaurantsTable.restaurantId })
-      .from(userFavoriteRestaurantsTable)
-      .where(eq(userFavoriteRestaurantsTable.userId, target.id)),
-    db.select({ menuItemId: userFavoriteMenuItemsTable.menuItemId })
-      .from(userFavoriteMenuItemsTable)
-      .where(eq(userFavoriteMenuItemsTable.userId, target.id)),
-  ]);
+  // Master switch is ON — honor each per-category flag individually so the
+  // recipient's "Custom" choices in Privacy & Sharing show through to the gifter.
+  const shareLocation = target.shareLocation !== false;
+  const shareDietary = target.shareDietary !== false;
+  const shareAllergies = target.shareAllergies !== false;
+  const shareFavorites = target.shareFavorites !== false;
+
+  const [favRestRows, favItemRows] = shareFavorites
+    ? await Promise.all([
+        db.select({ restaurantId: userFavoriteRestaurantsTable.restaurantId })
+          .from(userFavoriteRestaurantsTable)
+          .where(eq(userFavoriteRestaurantsTable.userId, target.id)),
+        db.select({ menuItemId: userFavoriteMenuItemsTable.menuItemId })
+          .from(userFavoriteMenuItemsTable)
+          .where(eq(userFavoriteMenuItemsTable.userId, target.id)),
+      ])
+    : [[] as { restaurantId: string }[], [] as { menuItemId: string }[]];
 
   const restaurantIds = favRestRows.map((r: { restaurantId: string }) => r.restaurantId);
   const menuItemIds = favItemRows.map((r: { menuItemId: string }) => r.menuItemId);
@@ -273,26 +290,30 @@ router.get("/users/by-phone/:phone/public-profile", requireAuth, async (req, res
     exists: true,
     sharingEnabled: true,
     name: target.name,
-    city: target.city,
-    country: target.country,
-    dietaryPreferences: target.dietaryPreferences || [],
-    allergies: target.allergies || [],
-    favoriteRestaurants: restaurants.map((r: RestaurantRow) => ({
-      id: r.id,
-      name: r.name,
-      cuisineType: r.cuisineType,
-      city: r.city,
-      photos: r.photos,
-      priceRange: r.priceRange,
-    })),
-    favoriteMenuItems: menuItems.map((m: MenuItemRow) => ({
-      id: m.id,
-      name: m.name,
-      restaurantId: m.restaurantId,
-      price: Number(m.price),
-      photo: m.photo,
-      category: m.category,
-    })),
+    city: shareLocation ? target.city : null,
+    country: shareLocation ? target.country : null,
+    dietaryPreferences: shareDietary ? (target.dietaryPreferences || []) : [],
+    allergies: shareAllergies ? (target.allergies || []) : [],
+    favoriteRestaurants: shareFavorites
+      ? restaurants.map((r: RestaurantRow) => ({
+          id: r.id,
+          name: r.name,
+          cuisineType: r.cuisineType,
+          city: r.city,
+          photos: r.photos,
+          priceRange: r.priceRange,
+        }))
+      : [],
+    favoriteMenuItems: shareFavorites
+      ? menuItems.map((m: MenuItemRow) => ({
+          id: m.id,
+          name: m.name,
+          restaurantId: m.restaurantId,
+          price: Number(m.price),
+          photo: m.photo,
+          category: m.category,
+        }))
+      : [],
   });
 });
 
