@@ -42,6 +42,7 @@ interface Gift {
   qrCode?: string;
   redemptionCode?: string;
   expirationDate?: string;
+  redeemedAt?: string;
   createdAt: string;
   senderName?: string;
   senderPhone?: string;
@@ -150,8 +151,10 @@ function HistoryCard({ gift }: { gift: Gift }) {
   const dateLabel =
     gift.status === "expired" && gift.expirationDate
       ? `Expired ${formatDate(gift.expirationDate)}`
+      : gift.status === "redeemed" && gift.redeemedAt
+      ? `Redeemed ${formatDate(gift.redeemedAt)}`
       : gift.status === "redeemed"
-      ? `Redeemed ${formatDate(gift.createdAt)}`
+      ? `Gift dated ${formatDate(gift.createdAt)}`
       : formatDate(gift.createdAt);
 
   return (

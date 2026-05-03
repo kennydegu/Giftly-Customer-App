@@ -55,6 +55,7 @@ function formatGift(
     qrCode: g.qrCode,
     redemptionCode: g.redemptionCode,
     expirationDate: g.expirationDate?.toISOString(),
+    redeemedAt: g.redeemedAt?.toISOString(),
     createdAt: g.createdAt.toISOString(),
   };
 }
