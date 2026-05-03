@@ -3,7 +3,13 @@ import { db } from "@workspace/db";
 import { menuItemsTable, giftsTable, paymentMethodsTable, usersTable } from "@workspace/db/schema";
 import { and, eq } from "drizzle-orm";
 import { requireAuth } from "../lib/auth";
-import { chargeOffSession, isStripeConfigured } from "../lib/stripe";
+import {
+  chargeOffSession,
+  createPaymentIntent,
+  getOrCreateStripeCustomer,
+  isStripeConfigured,
+  retrievePaymentIntent,
+} from "../lib/stripe";
 import {
   sendPushNotification,
   getPushTokenForUserId,
@@ -95,10 +101,80 @@ router.post("/payments/create-intent", requireAuth, async (req, res) => {
   }
 });
 
+// Create a PaymentIntent for the gift's total. Used by wallet (Apple Pay /
+// Google Pay) flows where the client confirms the payment directly with
+// Stripe and then asks us to verify + finalize the gift.
+router.post("/payments/gift/:giftId/payment-intent", requireAuth, async (req, res) => {
+  try {
+    const giftId = String(req.params.giftId);
+    const user = (req as any).user as typeof usersTable.$inferSelect;
+
+    const [gift] = await db.select().from(giftsTable).where(eq(giftsTable.id, giftId)).limit(1);
+    if (!gift) {
+      res.status(404).json({ error: "Gift not found" });
+      return;
+    }
+    if (gift.senderId !== user.id) {
+      res.status(403).json({ error: "Forbidden" });
+      return;
+    }
+    if (gift.status !== "pending") {
+      res.status(400).json({ error: "Gift already paid or invalid status" });
+      return;
+    }
+
+    const totalCents = Math.round(Number(gift.totalAmount) * 100);
+
+    if (!isStripeConfigured()) {
+      // Mock mode: return a fake clientSecret. The mobile wallet flow won't
+      // work without a real publishable key, but this keeps the API shape
+      // consistent and lets dev callers exercise the endpoint.
+      res.json({
+        clientSecret: `pi_mock_${Date.now()}_secret_mock`,
+        paymentIntentId: `pi_mock_${Date.now()}`,
+        publishableKey: null,
+        amount: totalCents,
+        currency: "usd",
+      });
+      return;
+    }
+
+    const customerId = await getOrCreateStripeCustomer({
+      id: user.id,
+      phone: user.phone,
+      email: user.email,
+      name: user.name,
+      stripeCustomerId: user.stripeCustomerId,
+    });
+
+    const intent = await createPaymentIntent({
+      customerId,
+      amountCents: totalCents,
+      metadata: {
+        giftId,
+        feeAmount: String(gift.feeAmount),
+        userId: user.id,
+      },
+    });
+
+    res.json({
+      clientSecret: intent.client_secret,
+      paymentIntentId: intent.id,
+      publishableKey: process.env.STRIPE_PUBLISHABLE_KEY || null,
+      amount: totalCents,
+      currency: "usd",
+    });
+  } catch (err: any) {
+    req.log.error({ err: err?.stripe || err }, "create gift payment intent error");
+    res.status(500).json({ error: err.message || "Internal server error" });
+  }
+});
+
 router.post("/payments/gift/:giftId", requireAuth, async (req, res) => {
   try {
     const giftId = String(req.params.giftId);
-    const { paymentMethodId } = req.body as { paymentMethodId?: string };
+    const { paymentMethodId, paymentIntentId: clientPaymentIntentId } =
+      req.body as { paymentMethodId?: string; paymentIntentId?: string };
     const user = (req as any).user as typeof usersTable.$inferSelect;
 
     const [gift] = await db.select().from(giftsTable).where(eq(giftsTable.id, giftId)).limit(1);
@@ -115,6 +191,93 @@ router.post("/payments/gift/:giftId", requireAuth, async (req, res) => {
 
     if (gift.status !== "pending") {
       res.status(400).json({ error: "Gift already paid or invalid status" });
+      return;
+    }
+
+    const totalCentsExpected = Math.round(Number(gift.totalAmount) * 100);
+
+    // Wallet (Apple Pay / Google Pay) flow: the client confirmed a
+    // PaymentIntent we created via /payments/gift/:giftId/payment-intent.
+    // Verify it on the server before marking the gift paid.
+    if (clientPaymentIntentId && !paymentMethodId) {
+      let walletPaymentIntentId = clientPaymentIntentId;
+
+      if (isStripeConfigured()) {
+        if (clientPaymentIntentId.startsWith("pi_mock_")) {
+          res.status(400).json({ error: "Mock payment intent not allowed in live mode" });
+          return;
+        }
+        try {
+          const intent = await retrievePaymentIntent(clientPaymentIntentId);
+          if (intent.status !== "succeeded") {
+            res.status(402).json({ error: `Payment ${intent.status}`, paymentIntentId: intent.id });
+            return;
+          }
+          if (intent.metadata?.giftId !== giftId) {
+            req.log.warn(
+              { userId: user.id, giftId, intentGiftId: intent.metadata?.giftId, paymentIntentId: intent.id },
+              "PaymentIntent gift mismatch",
+            );
+            res.status(403).json({ error: "PaymentIntent does not belong to this gift" });
+            return;
+          }
+          if (Math.round(intent.amount) !== totalCentsExpected) {
+            res.status(400).json({ error: "PaymentIntent amount mismatch" });
+            return;
+          }
+          if (
+            user.stripeCustomerId &&
+            !user.stripeCustomerId.startsWith("cus_mock_") &&
+            intent.customer &&
+            intent.customer !== user.stripeCustomerId
+          ) {
+            res.status(403).json({ error: "PaymentIntent customer mismatch" });
+            return;
+          }
+          walletPaymentIntentId = intent.id;
+        } catch (err: any) {
+          req.log.error({ err: err?.stripe || err }, "Stripe wallet verify failed");
+          res.status(402).json({ error: err.message || "Payment verification failed" });
+          return;
+        }
+      }
+
+      await db.update(giftsTable).set({
+        status: "paid",
+        stripePaymentIntentId: walletPaymentIntentId,
+      }).where(eq(giftsTable.id, giftId));
+
+      const [updated] = await db.select().from(giftsTable).where(eq(giftsTable.id, giftId)).limit(1);
+
+      void (async () => {
+        try {
+          const senderToken = await getPushTokenForUserId(user.id);
+          await sendPushNotification(senderToken, {
+            title: "Gift sent! 🎁",
+            body: `Your gift is on its way. They're going to love it.`,
+            data: { type: "gift_sent", giftId },
+          });
+          const recipientToken = await getPushTokenForPhone(updated.recipientPhone);
+          await sendPushNotification(recipientToken, {
+            title: "You've got a gift! 🎁",
+            body: "Someone special sent you something. Tap to unwrap it.",
+            data: { type: "gift_received", giftId },
+          });
+        } catch (e) {
+          req.log.warn({ e }, "post-payment push notifications failed");
+        }
+      })();
+
+      res.json({
+        success: true,
+        paymentIntentId: walletPaymentIntentId,
+        wallet: true,
+        gift: {
+          id: updated.id,
+          status: updated.status,
+          totalAmount: Number(updated.totalAmount),
+        },
+      });
       return;
     }
 

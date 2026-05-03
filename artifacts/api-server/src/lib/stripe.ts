@@ -140,6 +140,35 @@ export async function detachPaymentMethod(pmId: string): Promise<void> {
   }
 }
 
+export async function createPaymentIntent(args: {
+  customerId: string;
+  amountCents: number;
+  currency?: string;
+  metadata?: Record<string, string>;
+}): Promise<{ id: string; client_secret: string; status: string; amount: number }> {
+  const params: Record<string, string | number | boolean> = {
+    amount: args.amountCents,
+    currency: args.currency || "usd",
+    customer: args.customerId,
+    "automatic_payment_methods[enabled]": true,
+  };
+  for (const [k, v] of Object.entries(args.metadata || {})) {
+    params[`metadata[${k}]`] = v;
+  }
+  return stripeFetch("POST", "/payment_intents", params);
+}
+
+export async function retrievePaymentIntent(piId: string): Promise<{
+  id: string;
+  status: string;
+  amount: number;
+  currency: string;
+  customer: string | null;
+  metadata: Record<string, string>;
+}> {
+  return stripeFetch("GET", `/payment_intents/${piId}`);
+}
+
 export async function chargeOffSession(args: {
   customerId: string;
   paymentMethodId: string;

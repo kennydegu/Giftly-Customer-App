@@ -17,7 +17,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { Colors } from "@/constants/colors";
 import { useApp, detectCardBrand, CardBrand, SavedCard } from "@/context/AppContext";
 import * as Haptics from "expo-haptics";
-import { useStripe } from "@stripe/stripe-react-native";
+import { useStripe, isPlatformPaySupported } from "@/lib/stripe";
 
 const STRIPE_PUBLISHABLE_KEY =
   process.env.EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY || "";
@@ -73,6 +73,17 @@ export default function PaymentMethodsScreen() {
   } = useApp();
   const useStripeTokenization = STRIPE_PUBLISHABLE_KEY.startsWith("pk_");
   const { initPaymentSheet, presentPaymentSheet } = useStripe();
+  const [walletSupported, setWalletSupported] = React.useState(false);
+  React.useEffect(() => {
+    let cancelled = false;
+    if (!useStripeTokenization) return;
+    isPlatformPaySupported({ googlePay: { testEnv: true } })
+      .then((s) => { if (!cancelled) setWalletSupported(!!s); })
+      .catch(() => { if (!cancelled) setWalletSupported(false); });
+    return () => { cancelled = true; };
+  }, [useStripeTokenization]);
+  const walletLabel = Platform.OS === "ios" ? "Apple Pay" : "Google Pay";
+  const walletIcon: any = Platform.OS === "ios" ? "logo-apple" : "logo-google";
   const [showForm, setShowForm] = useState(savedCards.length === 0);
   const [number, setNumber] = useState("");
   const [expiry, setExpiry] = useState("");
@@ -221,6 +232,28 @@ export default function PaymentMethodsScreen() {
             <View style={{ flex: 1 }}>
               <Text style={styles.tipTitle}>Recommended</Text>
               <Text style={styles.tipText}>Save a card for 1-tap checkout next time you send a gift.</Text>
+            </View>
+          </View>
+        )}
+
+        {walletSupported && (
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>Wallets</Text>
+            <View style={styles.walletRow}>
+              <View style={styles.walletThumb}>
+                <Ionicons name={walletIcon} size={22} color="#fff" />
+              </View>
+              <View style={{ flex: 1 }}>
+                <View style={styles.cardTopRow}>
+                  <Text style={styles.cardBrand}>{walletLabel}</Text>
+                  <View style={styles.availableBadge}>
+                    <Text style={styles.availableBadgeText}>Available</Text>
+                  </View>
+                </View>
+                <Text style={styles.cardMeta}>
+                  Use {walletLabel} at checkout — no card details to enter.
+                </Text>
+              </View>
             </View>
           </View>
         )}
@@ -646,6 +679,36 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 4,
     borderRadius: 6,
+  },
+  walletRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 12,
+    backgroundColor: Colors.light.card,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: Colors.light.border,
+    padding: 14,
+  },
+  walletThumb: {
+    width: 44,
+    height: 44,
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#000",
+  },
+  availableBadge: {
+    backgroundColor: Colors.success,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 8,
+  },
+  availableBadgeText: {
+    fontSize: 10,
+    fontFamily: "Inter_700Bold",
+    color: "#fff",
+    letterSpacing: 0.5,
   },
   brandBadgeText: {
     fontFamily: "Inter_700Bold",

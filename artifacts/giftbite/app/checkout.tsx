@@ -15,6 +15,19 @@ import { Ionicons } from "@expo/vector-icons";
 import { Colors } from "@/constants/colors";
 import { useApp, SavedCard } from "@/context/AppContext";
 import * as Haptics from "expo-haptics";
+import {
+  useStripe,
+  PlatformPay,
+  PlatformPayButton,
+  isPlatformPaySupported,
+  confirmPlatformPayPayment,
+} from "@/lib/stripe";
+
+const STRIPE_PUBLISHABLE_KEY =
+  process.env.EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY || "";
+const MERCHANT_COUNTRY_CODE =
+  process.env.EXPO_PUBLIC_STRIPE_MERCHANT_COUNTRY || "US";
+const STRIPE_TOKENIZATION_ENABLED = STRIPE_PUBLISHABLE_KEY.startsWith("pk_");
 
 const BRAND_LABEL_MAP: Record<string, string> = {
   visa: "Visa",
@@ -35,16 +48,37 @@ export default function CheckoutScreen() {
   const { giftId } = useLocalSearchParams<{ giftId: string }>();
   const insets = useSafeAreaInsets();
   const { apiGet, apiPost, clearCart, savedCards, defaultCard, refreshSavedCards } = useApp();
+  useStripe(); // ensure Stripe context is initialized for PlatformPay APIs
   const [gift, setGift] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [paying, setPaying] = useState(false);
+  const [walletPaying, setWalletPaying] = useState(false);
   const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
   const [showPicker, setShowPicker] = useState(false);
   const [ctaHeight, setCtaHeight] = useState(0);
+  const [walletSupported, setWalletSupported] = useState(false);
 
   useEffect(() => {
     refreshSavedCards();
   }, [refreshSavedCards]);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!STRIPE_TOKENIZATION_ENABLED) {
+      setWalletSupported(false);
+      return;
+    }
+    isPlatformPaySupported({ googlePay: { testEnv: true } })
+      .then((supported) => {
+        if (!cancelled) setWalletSupported(!!supported);
+      })
+      .catch(() => {
+        if (!cancelled) setWalletSupported(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     if (!selectedCardId && defaultCard) setSelectedCardId(defaultCard.id);
@@ -86,6 +120,63 @@ export default function CheckoutScreen() {
       setPaying(false);
     }
   };
+
+  const handleWalletPay = async () => {
+    if (!gift) return;
+    setWalletPaying(true);
+    try {
+      const intent = await apiPost(`/payments/gift/${giftId}/payment-intent`, {});
+      if (!intent?.clientSecret) {
+        throw new Error("Could not start wallet payment");
+      }
+
+      const isApple = Platform.OS === "ios";
+      const params: any = isApple
+        ? {
+            applePay: {
+              cartItems: [
+                {
+                  label: gift.restaurantName ? `Gift · ${gift.restaurantName}` : "Giftly Gift",
+                  amount: Number(gift.totalAmount).toFixed(2),
+                  paymentType: PlatformPay.PaymentType.Immediate,
+                },
+              ],
+              merchantCountryCode: MERCHANT_COUNTRY_CODE,
+              currencyCode: "USD",
+            },
+          }
+        : {
+            googlePay: {
+              testEnv: true,
+              merchantName: "Giftly",
+              merchantCountryCode: MERCHANT_COUNTRY_CODE,
+              currencyCode: "USD",
+            },
+          };
+
+      const result = await confirmPlatformPayPayment(intent.clientSecret, params);
+      if (result.error) {
+        if (result.error.code === "Canceled") return;
+        throw new Error(result.error.message);
+      }
+
+      await apiPost(`/payments/gift/${giftId}`, {
+        paymentIntentId: intent.paymentIntentId,
+      });
+
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      clearCart();
+      router.replace({ pathname: "/gift-confirmation", params: { giftId } });
+    } catch (e: any) {
+      Alert.alert("Payment failed", e.message || "Please try again");
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+    } finally {
+      setWalletPaying(false);
+    }
+  };
+
+  const showWallet = walletSupported && Platform.OS !== "web";
+  const walletLabel = Platform.OS === "ios" ? "Apple Pay" : "Google Pay";
 
   const topPad = insets.top + (Platform.OS === "web" ? 67 : 0);
 
@@ -207,6 +298,30 @@ export default function CheckoutScreen() {
             </View>
           )}
 
+          {showWallet && (
+            <View style={styles.walletWrap}>
+              <View style={styles.walletDivider}>
+                <View style={styles.walletDividerLine} />
+                <Text style={styles.walletDividerText}>or pay instantly</Text>
+                <View style={styles.walletDividerLine} />
+              </View>
+              <PlatformPayButton
+                type={
+                  Platform.OS === "ios"
+                    ? PlatformPay.ButtonType.Pay
+                    : PlatformPay.ButtonType.Pay
+                }
+                appearance={PlatformPay.ButtonStyle.Black}
+                disabled={walletPaying || paying}
+                onPress={handleWalletPay}
+                style={styles.walletButton}
+              />
+              <Text style={styles.walletHint}>
+                Pay with {walletLabel} — no card details needed.
+              </Text>
+            </View>
+          )}
+
           <View style={styles.secureNote}>
             <Ionicons name="shield-checkmark-outline" size={16} color={Colors.success} />
             <Text style={styles.secureNoteText}>
@@ -224,9 +339,9 @@ export default function CheckoutScreen() {
         style={[styles.cta, { paddingBottom: insets.bottom + (Platform.OS === "web" ? 34 : 16) }]}
       >
         <TouchableOpacity
-          style={[styles.payBtn, (!selectedCard || paying) && styles.payBtnDisabled]}
+          style={[styles.payBtn, (!selectedCard || paying || walletPaying) && styles.payBtnDisabled]}
           onPress={handlePay}
-          disabled={paying || !selectedCard}
+          disabled={paying || walletPaying || !selectedCard}
           activeOpacity={0.9}
         >
           {paying ? (
@@ -235,7 +350,11 @@ export default function CheckoutScreen() {
             <>
               <Ionicons name="shield-checkmark" size={20} color="#fff" />
               <Text style={styles.payBtnText}>
-                {selectedCard ? `Pay $${total.toFixed(2)} & Send Gift` : "Add a card to pay"}
+                {selectedCard
+                  ? `Pay $${total.toFixed(2)} & Send Gift`
+                  : showWallet
+                    ? `Use ${walletLabel} above`
+                    : "Add a card to pay"}
               </Text>
             </>
           )}
@@ -390,4 +509,29 @@ const styles = StyleSheet.create({
   },
   payBtnDisabled: { opacity: 0.6 },
   payBtnText: { fontSize: 17, fontFamily: "Inter_700Bold", color: "#fff" },
+  walletWrap: { marginTop: 16, gap: 10 },
+  walletDivider: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+  },
+  walletDividerLine: { flex: 1, height: 1, backgroundColor: Colors.light.border },
+  walletDividerText: {
+    fontSize: 12,
+    fontFamily: "Inter_600SemiBold",
+    color: Colors.light.textMuted,
+    letterSpacing: 0.5,
+    textTransform: "uppercase",
+  },
+  walletButton: {
+    width: "100%",
+    height: 50,
+    borderRadius: 14,
+  },
+  walletHint: {
+    fontSize: 12,
+    fontFamily: "Inter_400Regular",
+    color: Colors.light.textSecondary,
+    textAlign: "center",
+  },
 });
