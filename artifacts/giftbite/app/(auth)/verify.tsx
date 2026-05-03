@@ -9,6 +9,8 @@ import {
   Platform,
   ActivityIndicator,
   ScrollView,
+  InputAccessoryView,
+  Keyboard,
 } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -27,29 +29,41 @@ export default function VerifyScreen() {
   const [error, setError] = useState("");
   const [resent, setResent] = useState(false);
   const inputRef = useRef<TextInput>(null);
+  const autoSubmittedRef = useRef(false);
+  const codeAccessoryId = "verify-code-accessory";
 
   useEffect(() => {
     setTimeout(() => inputRef.current?.focus(), 400);
   }, []);
 
-  const handleVerify = async () => {
-    if (code.length !== 6) {
+  const submittingRef = useRef(false);
+  const handleVerify = async (overrideCode?: string) => {
+    const codeToVerify = overrideCode ?? code;
+    if (codeToVerify.length !== 6) {
       setError("Please enter the 6-digit code");
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
       return;
     }
+    // Handler-level lock: protects every entry point (auto-submit, Verify
+    // button tap, return-key onSubmitEditing) from firing a second login
+    // request before the first one finishes.
+    if (submittingRef.current) return;
+    submittingRef.current = true;
 
+    Keyboard.dismiss();
     setLoading(true);
     setError("");
     try {
-      await login(phone, code, name || undefined);
+      await login(phone, codeToVerify, name || undefined);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       router.replace("/(tabs)");
     } catch (e: any) {
       setError(e.message || "Invalid code. Please try again.");
+      autoSubmittedRef.current = false;
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
     } finally {
       setLoading(false);
+      submittingRef.current = false;
     }
   };
 
@@ -77,6 +91,7 @@ export default function VerifyScreen() {
           },
         ]}
         keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
         showsVerticalScrollIndicator={false}
       >
         <TouchableOpacity
@@ -105,13 +120,26 @@ export default function VerifyScreen() {
             value={code}
             onChangeText={(t) => {
               setError("");
-              setCode(t.replace(/\D/g, "").slice(0, 6));
+              const next = t.replace(/\D/g, "").slice(0, 6);
+              setCode(next);
+              // Auto-submit the moment the user types the 6th digit so the
+              // number pad never blocks the Verify button. The flag prevents
+              // a second submit while the request is already in flight.
+              if (next.length === 6 && !autoSubmittedRef.current && !loading) {
+                autoSubmittedRef.current = true;
+                handleVerify(next);
+              } else if (next.length < 6) {
+                autoSubmittedRef.current = false;
+              }
             }}
             placeholder="000000"
             placeholderTextColor={Colors.light.textMuted}
             keyboardType="number-pad"
             maxLength={6}
             textAlign="center"
+            inputAccessoryViewID={Platform.OS === "ios" ? codeAccessoryId : undefined}
+            returnKeyType="done"
+            onSubmitEditing={() => handleVerify()}
           />
 
           {error ? <Text style={styles.errorText}>{error}</Text> : null}
@@ -128,7 +156,7 @@ export default function VerifyScreen() {
 
           <TouchableOpacity
             style={[styles.btn, (loading || code.length !== 6) && styles.btnDisabled]}
-            onPress={handleVerify}
+            onPress={() => handleVerify()}
             disabled={loading || code.length !== 6}
             activeOpacity={0.85}
           >
@@ -146,6 +174,20 @@ export default function VerifyScreen() {
           </TouchableOpacity>
         </View>
       </ScrollView>
+
+      {Platform.OS === "ios" && (
+        <InputAccessoryView nativeID={codeAccessoryId}>
+          <View style={styles.accessoryBar}>
+            <TouchableOpacity
+              onPress={() => Keyboard.dismiss()}
+              style={styles.accessoryDone}
+              activeOpacity={0.7}
+            >
+              <Text style={styles.accessoryDoneText}>Done</Text>
+            </TouchableOpacity>
+          </View>
+        </InputAccessoryView>
+      )}
     </KeyboardAvoidingView>
   );
 }
@@ -259,6 +301,24 @@ const styles = StyleSheet.create({
   resendText: {
     fontSize: 14,
     fontFamily: "Inter_500Medium",
+    color: Colors.primary,
+  },
+  accessoryBar: {
+    flexDirection: "row",
+    justifyContent: "flex-end",
+    backgroundColor: "#F1F1F4",
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: "#C7C7CC",
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  accessoryDone: {
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+  },
+  accessoryDoneText: {
+    fontSize: 16,
+    fontFamily: "Inter_600SemiBold",
     color: Colors.primary,
   },
 });
