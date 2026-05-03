@@ -331,8 +331,8 @@ export default function AccountDetailsScreen() {
             <View style={{ flex: 1 }}>
               <Text style={styles.toggleLabel}>Share favorites with gift-givers</Text>
               <Text style={styles.helper}>
-                When on, friends sending you a gift can see your favorite restaurants and dishes.
-                Allergies are always shared for safety.
+                When on, friends sending you a gift can see your favorite restaurants, dishes,
+                dietary preferences, and allergies. When off, none of these are shared.
               </Text>
             </View>
             <Switch
