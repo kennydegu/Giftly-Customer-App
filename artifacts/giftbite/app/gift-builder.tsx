@@ -18,6 +18,7 @@ import { Colors } from "@/constants/colors";
 import { useApp, type PublicProfile } from "@/context/AppContext";
 import * as Haptics from "expo-haptics";
 import { ContactsPicker } from "@/components/ContactsPicker";
+import { RecipientHintCard, buildHintSentence } from "@/components/RecipientHintCard";
 
 const OCCASIONS = [
   "Birthday", "Anniversary", "Congrats", "Thank You",
@@ -710,6 +711,17 @@ export default function GiftBuilderScreen() {
           </View>
         </View>
 
+        {/* Last-second recipient hint just above the CTA so the sender sees
+            their dietary preferences/allergies right before paying. Only
+            render the wrapper when there's actually a sentence to show, so
+            we don't leave blank padding when the recipient has nothing
+            shared. */}
+        {recipientProfile && buildHintSentence(recipientProfile, recipientName) && (
+          <View style={styles.hintWrap}>
+            <RecipientHintCard profile={recipientProfile} recipientName={recipientName} />
+          </View>
+        )}
+
         <View style={{ height: ctaHeight + 16 }} />
       </ScrollView>
 
@@ -743,6 +755,11 @@ export default function GiftBuilderScreen() {
 }
 
 const styles = StyleSheet.create({
+  hintWrap: {
+    paddingHorizontal: 20,
+    paddingTop: 4,
+    paddingBottom: 12,
+  },
   birthdayCard: {
     flexDirection: "row",
     alignItems: "center",

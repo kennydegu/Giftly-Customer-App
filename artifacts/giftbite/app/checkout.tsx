@@ -13,7 +13,8 @@ import { router, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { Colors } from "@/constants/colors";
-import { useApp, SavedCard } from "@/context/AppContext";
+import { useApp, SavedCard, type PublicProfile } from "@/context/AppContext";
+import { RecipientHintCard, buildHintSentence } from "@/components/RecipientHintCard";
 import * as Haptics from "expo-haptics";
 import {
   useStripe,
@@ -47,7 +48,7 @@ function brandLabel(brand: string) {
 export default function CheckoutScreen() {
   const { giftId } = useLocalSearchParams<{ giftId: string }>();
   const insets = useSafeAreaInsets();
-  const { apiGet, apiPost, clearCart, savedCards, defaultCard, refreshSavedCards } = useApp();
+  const { apiGet, apiPost, clearCart, savedCards, defaultCard, refreshSavedCards, fetchPublicProfile } = useApp();
   useStripe(); // ensure Stripe context is initialized for PlatformPay APIs
   const [gift, setGift] = useState<any>(null);
   const [loading, setLoading] = useState(true);
@@ -57,6 +58,7 @@ export default function CheckoutScreen() {
   const [showPicker, setShowPicker] = useState(false);
   const [ctaHeight, setCtaHeight] = useState(0);
   const [walletSupported, setWalletSupported] = useState(false);
+  const [recipientProfile, setRecipientProfile] = useState<PublicProfile | null>(null);
 
   useEffect(() => {
     refreshSavedCards();
@@ -92,6 +94,21 @@ export default function CheckoutScreen() {
       }).catch(() => setLoading(false));
     }
   }, [giftId]);
+
+  // Fetch the recipient's public profile so we can show a last-second
+  // dietary/allergy hint inside the Gift Summary card.
+  useEffect(() => {
+    const phone = gift?.recipientPhone;
+    if (!phone) {
+      setRecipientProfile(null);
+      return;
+    }
+    let cancelled = false;
+    fetchPublicProfile(phone)
+      .then((p) => { if (!cancelled) setRecipientProfile(p); })
+      .catch(() => { if (!cancelled) setRecipientProfile(null); });
+    return () => { cancelled = true; };
+  }, [gift?.recipientPhone, fetchPublicProfile]);
 
   const selectedCard: SavedCard | null =
     savedCards.find((c) => c.id === selectedCardId) || defaultCard || null;
@@ -240,6 +257,14 @@ export default function CheckoutScreen() {
                 <Text style={styles.totalLabel}>Total</Text>
                 <Text style={styles.totalValue}>${total.toFixed(2)}</Text>
               </View>
+              {recipientProfile && buildHintSentence(recipientProfile, gift.recipientName) && (
+                <View style={styles.hintWrap}>
+                  <RecipientHintCard
+                    profile={recipientProfile}
+                    recipientName={gift.recipientName}
+                  />
+                </View>
+              )}
             </View>
           </View>
         )}
@@ -425,6 +450,7 @@ const styles = StyleSheet.create({
   },
   totalLabel: { fontSize: 16, fontFamily: "Inter_700Bold", color: Colors.light.text },
   totalValue: { fontSize: 20, fontFamily: "Inter_700Bold", color: Colors.primary },
+  hintWrap: { marginTop: 4 },
   payHeaderRow: {
     flexDirection: "row",
     alignItems: "center",
