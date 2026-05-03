@@ -96,28 +96,26 @@ router.get("/users/me/favorites", requireAuth, async (req, res) => {
     .from(userFavoriteMenuItemsTable)
     .where(eq(userFavoriteMenuItemsTable.userId, user.id));
 
-  const restaurantIds = favRestRows.map((r) => r.restaurantId);
-  const menuItemIds = favItemRows.map((r) => r.menuItemId);
+  const restaurantIds = favRestRows.map((r: { restaurantId: string }) => r.restaurantId);
+  const menuItemIds = favItemRows.map((r: { menuItemId: string }) => r.menuItemId);
 
-  const [restaurants, menuItems] = await Promise.all([
-    restaurantIds.length
-      ? db.select().from(restaurantsTable).where(inArray(restaurantsTable.id, restaurantIds))
-      : Promise.resolve<RestaurantRow[]>([]),
-    menuItemIds.length
-      ? db.select().from(menuItemsTable).where(inArray(menuItemsTable.id, menuItemIds))
-      : Promise.resolve<MenuItemRow[]>([]),
-  ]);
+  const restaurants: RestaurantRow[] = restaurantIds.length
+    ? await db.select().from(restaurantsTable).where(inArray(restaurantsTable.id, restaurantIds))
+    : [];
+  const menuItems: MenuItemRow[] = menuItemIds.length
+    ? await db.select().from(menuItemsTable).where(inArray(menuItemsTable.id, menuItemIds))
+    : [];
 
   res.json({
     restaurantIds,
     menuItemIds,
-    restaurants: restaurants.map((r) => ({
+    restaurants: restaurants.map((r: RestaurantRow) => ({
       ...r,
       rating: r.rating ? Number(r.rating) : null,
       latitude: r.latitude ? Number(r.latitude) : null,
       longitude: r.longitude ? Number(r.longitude) : null,
     })),
-    menuItems: menuItems.map((m) => ({
+    menuItems: menuItems.map((m: MenuItemRow) => ({
       ...m,
       price: Number(m.price),
     })),
@@ -126,7 +124,7 @@ router.get("/users/me/favorites", requireAuth, async (req, res) => {
 
 router.post("/users/me/favorites/restaurants/:id", requireAuth, async (req, res) => {
   const user = getReqUser(req);
-  const { id } = req.params;
+  const id = String(req.params.id);
   const [restaurant] = await db.select({ id: restaurantsTable.id }).from(restaurantsTable).where(eq(restaurantsTable.id, id)).limit(1);
   if (!restaurant) {
     res.status(404).json({ error: "Restaurant not found" });
@@ -142,7 +140,7 @@ router.post("/users/me/favorites/restaurants/:id", requireAuth, async (req, res)
 
 router.delete("/users/me/favorites/restaurants/:id", requireAuth, async (req, res) => {
   const user = getReqUser(req);
-  const { id } = req.params;
+  const id = String(req.params.id);
   await db
     .delete(userFavoriteRestaurantsTable)
     .where(and(
@@ -154,7 +152,7 @@ router.delete("/users/me/favorites/restaurants/:id", requireAuth, async (req, re
 
 router.post("/users/me/favorites/menu-items/:id", requireAuth, async (req, res) => {
   const user = getReqUser(req);
-  const { id } = req.params;
+  const id = String(req.params.id);
   const [item] = await db.select({ id: menuItemsTable.id }).from(menuItemsTable).where(eq(menuItemsTable.id, id)).limit(1);
   if (!item) {
     res.status(404).json({ error: "Menu item not found" });
@@ -170,7 +168,7 @@ router.post("/users/me/favorites/menu-items/:id", requireAuth, async (req, res) 
 
 router.delete("/users/me/favorites/menu-items/:id", requireAuth, async (req, res) => {
   const user = getReqUser(req);
-  const { id } = req.params;
+  const id = String(req.params.id);
   await db
     .delete(userFavoriteMenuItemsTable)
     .where(and(
@@ -215,17 +213,15 @@ router.get("/users/by-phone/:phone/public-profile", requireAuth, async (req, res
       .where(eq(userFavoriteMenuItemsTable.userId, target.id)),
   ]);
 
-  const restaurantIds = favRestRows.map((r) => r.restaurantId);
-  const menuItemIds = favItemRows.map((r) => r.menuItemId);
+  const restaurantIds = favRestRows.map((r: { restaurantId: string }) => r.restaurantId);
+  const menuItemIds = favItemRows.map((r: { menuItemId: string }) => r.menuItemId);
 
-  const [restaurants, menuItems] = await Promise.all([
-    restaurantIds.length
-      ? db.select().from(restaurantsTable).where(inArray(restaurantsTable.id, restaurantIds))
-      : Promise.resolve<RestaurantRow[]>([]),
-    menuItemIds.length
-      ? db.select().from(menuItemsTable).where(inArray(menuItemsTable.id, menuItemIds))
-      : Promise.resolve<MenuItemRow[]>([]),
-  ]);
+  const restaurants: RestaurantRow[] = restaurantIds.length
+    ? await db.select().from(restaurantsTable).where(inArray(restaurantsTable.id, restaurantIds))
+    : [];
+  const menuItems: MenuItemRow[] = menuItemIds.length
+    ? await db.select().from(menuItemsTable).where(inArray(menuItemsTable.id, menuItemIds))
+    : [];
 
   res.json({
     exists: true,
@@ -235,7 +231,7 @@ router.get("/users/by-phone/:phone/public-profile", requireAuth, async (req, res
     country: target.country,
     dietaryPreferences: target.dietaryPreferences || [],
     allergies: target.allergies || [],
-    favoriteRestaurants: restaurants.map((r) => ({
+    favoriteRestaurants: restaurants.map((r: RestaurantRow) => ({
       id: r.id,
       name: r.name,
       cuisineType: r.cuisineType,
@@ -243,7 +239,7 @@ router.get("/users/by-phone/:phone/public-profile", requireAuth, async (req, res
       photos: r.photos,
       priceRange: r.priceRange,
     })),
-    favoriteMenuItems: menuItems.map((m) => ({
+    favoriteMenuItems: menuItems.map((m: MenuItemRow) => ({
       id: m.id,
       name: m.name,
       restaurantId: m.restaurantId,
