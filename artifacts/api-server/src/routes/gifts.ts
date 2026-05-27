@@ -140,7 +140,7 @@ router.post("/gifts", requireAuth, async (req, res) => {
   try {
     const user = (req as any).user;
     const {
-      recipientPhone, recipientName, restaurantId, items, message, occasion, paymentIntentId,
+      recipientPhone, recipientName, restaurantId, items, message, occasion,
       // Birthday-scheduled delivery: ISO date string for the future delivery date.
       // When provided, the gift is charged immediately but held in `scheduled` status
       // until a daily worker fires notifications on/after this date.
@@ -243,11 +243,13 @@ router.post("/gifts", requireAuth, async (req, res) => {
     const expirationBase = scheduledForDate ?? new Date();
     const expirationDate = new Date(expirationBase.getTime() + 90 * 24 * 60 * 60 * 1000);
 
-    const initialStatus = scheduledForDate
-      ? "scheduled"
-      : paymentIntentId
-        ? "paid"
-        : "pending";
+    // Gifts always start in `pending` (or `scheduled` for birthday delivery).
+    // The only way to flip a gift to `paid` is through POST /payments/gift/:id,
+    // which verifies a real Stripe PaymentIntent or charges a saved card
+    // server-side. We deliberately do NOT trust any client-supplied
+    // paymentIntentId here — accepting it would let a client mark a gift
+    // `paid` (and trigger the recipient SMS) without ever being charged.
+    const initialStatus = scheduledForDate ? "scheduled" : "pending";
 
     await db.insert(giftsTable).values({
       id: giftId,
@@ -265,7 +267,7 @@ router.post("/gifts", requireAuth, async (req, res) => {
       status: initialStatus,
       qrCode,
       redemptionCode,
-      stripePaymentIntentId: paymentIntentId,
+      stripePaymentIntentId: null,
       scheduledFor: scheduledForDate,
       expirationDate,
       giftType: isTab ? "tab" : "menu",
