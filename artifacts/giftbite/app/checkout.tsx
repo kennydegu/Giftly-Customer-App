@@ -59,6 +59,11 @@ export default function CheckoutScreen() {
   const [ctaHeight, setCtaHeight] = useState(0);
   const [walletSupported, setWalletSupported] = useState(false);
   const [recipientProfile, setRecipientProfile] = useState<PublicProfile | null>(null);
+  // Inline error message shown above the Pay CTA. We render this inline
+  // (instead of relying solely on Alert.alert) because RN's Alert on web
+  // uses window.alert(), which is blocked inside the Replit preview iframe
+  // — without an inline fallback the button silently appears to do nothing.
+  const [payError, setPayError] = useState<string | null>(null);
 
   useEffect(() => {
     refreshSavedCards();
@@ -114,11 +119,9 @@ export default function CheckoutScreen() {
     savedCards.find((c) => c.id === selectedCardId) || defaultCard || null;
 
   const handlePay = async () => {
+    setPayError(null);
     if (!selectedCard) {
-      Alert.alert("Add a card", "Please add a payment method to continue.", [
-        { text: "Cancel", style: "cancel" },
-        { text: "Add card", onPress: () => router.push("/payment-methods") },
-      ]);
+      setPayError("Please add a payment method to continue.");
       return;
     }
     setPaying(true);
@@ -131,7 +134,13 @@ export default function CheckoutScreen() {
       clearCart();
       router.replace({ pathname: "/gift-confirmation", params: { giftId } });
     } catch (e: any) {
-      Alert.alert("Payment failed", e.message || "Please try again");
+      const msg: string = e?.message || "Please try again";
+      setPayError(msg);
+      // Keep the Alert for native — on web it no-ops inside the iframe, but
+      // on iOS/Android it's still the most visible error surface.
+      if (Platform.OS !== "web") {
+        Alert.alert("Payment failed", msg);
+      }
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
     } finally {
       setPaying(false);
@@ -140,6 +149,7 @@ export default function CheckoutScreen() {
 
   const handleWalletPay = async () => {
     if (!gift) return;
+    setPayError(null);
     setWalletPaying(true);
     try {
       const intent = await apiPost(`/payments/gift/${giftId}/payment-intent`, {});
@@ -185,12 +195,21 @@ export default function CheckoutScreen() {
       clearCart();
       router.replace({ pathname: "/gift-confirmation", params: { giftId } });
     } catch (e: any) {
-      Alert.alert("Payment failed", e.message || "Please try again");
+      const msg: string = e?.message || "Please try again";
+      setPayError(msg);
+      if (Platform.OS !== "web") {
+        Alert.alert("Payment failed", msg);
+      }
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
     } finally {
       setWalletPaying(false);
     }
   };
+
+  // Heuristic: any server error mentioning "demo" means the saved card is a
+  // legacy mock card from before Stripe went live. Offer a one-tap shortcut
+  // to Payment Methods so the user can remove it and add a real card.
+  const needsCardReset = !!payError && /demo/i.test(payError);
 
   const showWallet = walletSupported && Platform.OS !== "web";
   const walletLabel = Platform.OS === "ios" ? "Apple Pay" : "Google Pay";
@@ -376,6 +395,23 @@ export default function CheckoutScreen() {
         onLayout={(e) => setCtaHeight(e.nativeEvent.layout.height)}
         style={[styles.cta, { paddingBottom: insets.bottom + (Platform.OS === "web" ? 34 : 16) }]}
       >
+        {payError && (
+          <View style={styles.errorBanner}>
+            <Ionicons name="alert-circle" size={18} color="#B91C1C" />
+            <View style={{ flex: 1 }}>
+              <Text style={styles.errorBannerText}>{payError}</Text>
+              {needsCardReset && (
+                <TouchableOpacity
+                  onPress={() => router.push("/payment-methods")}
+                  activeOpacity={0.8}
+                  style={styles.errorBannerCta}
+                >
+                  <Text style={styles.errorBannerCtaText}>Update payment method →</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+          </View>
+        )}
         <TouchableOpacity
           style={[styles.payBtn, (!selectedCard || paying || walletPaying) && styles.payBtnDisabled]}
           onPress={handlePay}
@@ -548,6 +584,33 @@ const styles = StyleSheet.create({
   },
   payBtnDisabled: { opacity: 0.6 },
   payBtnText: { fontSize: 17, fontFamily: "Inter_700Bold", color: "#fff" },
+  errorBanner: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 10,
+    backgroundColor: "#FEF2F2",
+    borderColor: "#FCA5A5",
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 12,
+    marginBottom: 12,
+  },
+  errorBannerText: {
+    fontSize: 13,
+    fontFamily: "Inter_600SemiBold",
+    color: "#B91C1C",
+    lineHeight: 18,
+  },
+  errorBannerCta: {
+    marginTop: 6,
+    alignSelf: "flex-start",
+  },
+  errorBannerCtaText: {
+    fontSize: 13,
+    fontFamily: "Inter_700Bold",
+    color: "#B91C1C",
+    textDecorationLine: "underline",
+  },
   walletWrap: { marginTop: 16, gap: 10 },
   walletDivider: {
     flexDirection: "row",
