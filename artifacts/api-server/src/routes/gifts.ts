@@ -9,7 +9,6 @@ import { Readable } from "stream";
 import {
   sendPushToUserIfAllowed,
   sendPushToPhoneIfAllowed,
-  sendSmsToPhoneIfAllowed,
 } from "../lib/notification-prefs";
 import { isStripeConfigured, refundPaymentIntent } from "../lib/stripe";
 import { ObjectStorageService, ObjectNotFoundError } from "../lib/objectStorage";
@@ -290,49 +289,14 @@ router.post("/gifts", requireAuth, async (req, res) => {
           : null,
     });
 
-    // Send the recipient SMS now — UNLESS the gift is scheduled for a future
-    // delivery date. Scheduled gifts are silent until the daily birthday-
-    // delivery worker fires the SMS/push on the delivery date.
-    if (initialStatus !== "scheduled") {
-      const downloadUrl = process.env.GIFTLY_DOWNLOAD_URL || "https://giftly.app/download";
-      const giftLink = `https://giftly.app/gift/${giftId}`;
-      const senderName = user.name || "Someone";
-      const what = isTab
-        ? `is covering your tab at ${restaurant.name}`
-        : `sent you a gift at ${restaurant.name}`;
-      const smsBody = `${senderName} ${what} on Giftly! Download the app to claim it: ${downloadUrl} (Gift link: ${giftLink})`;
-      void sendSmsToPhoneIfAllowed(
-        recipientPhone,
-        "sms_orderConfirmations",
-        smsBody,
-        req.log,
-      ).catch((err) => {
-        req.log.error({ err, recipientPhone }, "Gift SMS send threw");
-      });
-    }
-
+    // No recipient SMS or push is fired here. A freshly-created gift is
+    // `pending` (or `scheduled`) — it hasn't been charged yet. Announcing
+    // it now would let any client trigger a real recipient SMS without
+    // paying. The authoritative announcement happens in
+    // POST /api/payments/gift/:id once the Stripe charge succeeds, and for
+    // birthday-scheduled gifts the daily delivery worker fires it on the
+    // delivery date.
     const [gift] = await db.select().from(giftsTable).where(eq(giftsTable.id, giftId)).limit(1);
-
-    // Fire-and-forget push notifications when the gift is created already paid.
-    if (initialStatus === "paid") {
-      const recipientLabel: string = recipientName || "your recipient";
-      void (async () => {
-        try {
-          await sendPushToUserIfAllowed(user.id, "push_orderStatus", {
-            title: "Gift sent! 🎁",
-            body: `Your gift is on its way to ${recipientLabel}. They're going to love it.`,
-            data: { type: "gift_sent", giftId },
-          });
-          await sendPushToPhoneIfAllowed(recipientPhone, "push_giftReceived", {
-            title: "You've got a gift! 🎁",
-            body: "Someone special sent you something. Tap to unwrap it.",
-            data: { type: "gift_received", giftId },
-          });
-        } catch (e) {
-          req.log.warn({ e }, "post-create push notifications failed");
-        }
-      })();
-    }
 
     res.status(201).json({ gift: formatGift(gift, restaurant.name, restaurant.address, user) });
   } catch (err) {
