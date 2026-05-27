@@ -23,6 +23,51 @@ app.listen(port, (err) => {
   }
 
   logger.info({ port }, "Server listening");
+
+  // Surface integration mode explicitly at boot so silent "everything is in
+  // mock/dry-run" regressions are obvious in the logs instead of only showing
+  // up as a missing charge or missing SMS later.
+  const stripeLive = !!process.env.STRIPE_SECRET_KEY;
+  const stripePub = !!process.env.STRIPE_PUBLISHABLE_KEY;
+  if (stripeLive && stripePub) {
+    logger.info("Stripe: LIVE (secret + publishable keys configured)");
+  } else if (stripeLive && !stripePub) {
+    logger.warn(
+      "Stripe: PARTIAL (STRIPE_SECRET_KEY set, STRIPE_PUBLISHABLE_KEY missing) — " +
+        "mobile wallet (Apple/Google Pay) and SetupIntent flows will fail on the client",
+    );
+  } else {
+    logger.warn(
+      "Stripe: MOCK (STRIPE_SECRET_KEY missing) — gifts will return pi_mock_* ids and no card will be charged",
+    );
+  }
+
+  const twAcct = !!process.env.TWILIO_ACCOUNT_SID;
+  const twTok = !!process.env.TWILIO_AUTH_TOKEN;
+  const twFrom = !!process.env.TWILIO_PHONE_NUMBER;
+  const twFlag = (process.env.TWILIO_ENABLED ?? "").toLowerCase();
+  const twEnabled =
+    twFlag === "true" || twFlag === "1" || twFlag === "yes"
+      ? true
+      : twFlag === "false" || twFlag === "0" || twFlag === "no"
+        ? false
+        : process.env.NODE_ENV === "production";
+  if (twAcct && twTok && twFrom && twEnabled) {
+    logger.info("Twilio: LIVE (SMS will be sent for real)");
+  } else if (!twAcct || !twTok || !twFrom) {
+    const missing = [
+      !twAcct && "TWILIO_ACCOUNT_SID",
+      !twTok && "TWILIO_AUTH_TOKEN",
+      !twFrom && "TWILIO_PHONE_NUMBER",
+    ]
+      .filter(Boolean)
+      .join(", ");
+    logger.warn({ missing }, "Twilio: DRY-RUN (missing env vars) — SMS will be logged, not sent");
+  } else {
+    logger.warn(
+      "Twilio: DRY-RUN (TWILIO_ENABLED is off) — set TWILIO_ENABLED=true to send real SMS",
+    );
+  }
   // In production, the daily birthday-scheduled gift delivery is fired by an
   // external Replit Scheduled Deployment that POSTs to
   // /api/workers/birthday-delivery — running it in-process as well would
