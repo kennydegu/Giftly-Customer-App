@@ -3,6 +3,7 @@ import { db } from "@workspace/db";
 import { restaurantsTable, menuItemsTable, tabChecksTable } from "@workspace/db/schema";
 import { eq, ilike, or, and, sql, isNotNull } from "drizzle-orm";
 import { geocodeQuery, suggestLocations } from "../lib/geocoder";
+import { decryptSecret } from "../lib/secret-encryption";
 
 const router = Router();
 
@@ -269,7 +270,7 @@ router.get("/restaurants/:id/check/:checkNumber", async (req, res) => {
           `${restaurant.posApiEndpoint.replace(/\/$/, "")}/checks/${encodeURIComponent(checkNum)}`,
           {
             headers: {
-              Authorization: `Bearer ${restaurant.posApiKey || ""}`,
+              Authorization: `Bearer ${restaurant.posApiKey ? decryptSecret(restaurant.posApiKey) : ""}`,
               Accept: "application/json",
             },
             signal: controller.signal,
@@ -348,9 +349,9 @@ router.post("/restaurants/:id/checks", async (req, res) => {
       return;
     }
 
-    // Validate webhook using posApiKey as shared secret
+    // Validate webhook using posApiKey as shared secret (decrypt the stored key).
     const authHeader = req.headers.authorization;
-    if (restaurant.posApiKey && authHeader !== `Bearer ${restaurant.posApiKey}`) {
+    if (restaurant.posApiKey && authHeader !== `Bearer ${decryptSecret(restaurant.posApiKey)}`) {
       res.status(401).json({ error: "Unauthorized" });
       return;
     }

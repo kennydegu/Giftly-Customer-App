@@ -7,9 +7,14 @@ import {
   usersTable,
   groupGiftsTable,
   groupGiftContributionsTable,
+  adminSessionsTable,
 } from "@workspace/db/schema";
-import { eq, ilike, or, desc, count, sql, inArray } from "drizzle-orm";
+import { eq, ilike, or, desc, count, sql, inArray, lt } from "drizzle-orm";
+import { randomBytes, timingSafeEqual } from "node:crypto";
 import { geocodeAddress } from "../lib/geocoder";
+import { strictLimiter } from "../lib/rate-limit";
+import { encryptSecret, decryptSecret } from "../lib/secret-encryption";
+import { generateId, hashToken } from "../lib/auth";
 
 const router = Router();
 
@@ -18,45 +23,111 @@ const ADMIN_TOKEN_PREFIX = "admin_";
 
 // ---------- Auth ----------
 
-function generateAdminToken(): string {
-  return (
-    ADMIN_TOKEN_PREFIX +
-    Date.now().toString(36) +
-    Math.random().toString(36).slice(2, 10)
-  );
+const ONE_DAY_MS = 24 * 60 * 60 * 1000;
+// Admin sessions use a 7-day sliding (inactivity) window. Shorter than the
+// 30-day user window because admin is a single shared high-privilege secret:
+// abandoned tokens die quickly, while an active admin is never logged out.
+const ADMIN_SESSION_TTL_MS = 7 * ONE_DAY_MS;
+
+function adminSessionExpiry(from: number = Date.now()): Date {
+  return new Date(from + ADMIN_SESSION_TTL_MS);
 }
 
-const activeSessions = new Set<string>();
+function generateAdminToken(): string {
+  return ADMIN_TOKEN_PREFIX + randomBytes(32).toString("hex");
+}
 
-function requireAdmin(req: any, res: any, next: any) {
+// Constant-time password comparison so login timing can't be used to probe the
+// secret. Length is leaked, which is acceptable for a static admin password.
+function passwordMatches(provided: unknown): boolean {
+  if (typeof provided !== "string") return false;
+  const a = Buffer.from(provided);
+  const b = Buffer.from(ADMIN_SECRET);
+  if (a.length !== b.length) return false;
+  return timingSafeEqual(a, b);
+}
+
+async function requireAdmin(req: any, res: any, next: any) {
   const auth = req.headers.authorization;
   if (!auth?.startsWith("Bearer ")) {
     res.status(401).json({ error: "Unauthorized" });
     return;
   }
   const token = auth.slice(7);
-  if (!activeSessions.has(token)) {
-    res.status(401).json({ error: "Unauthorized" });
-    return;
+
+  try {
+    const now = Date.now();
+    const [session] = await db
+      .select()
+      .from(adminSessionsTable)
+      .where(eq(adminSessionsTable.token, hashToken(token)))
+      .limit(1);
+
+    if (!session || session.expiresAt.getTime() < now) {
+      res.status(401).json({ error: "Unauthorized" });
+      return;
+    }
+
+    // Sliding-window refresh: extend on use, but only when the expiry has
+    // drifted more than a day from a full TTL, so we write ~once/day per token
+    // rather than on every request.
+    if (session.expiresAt.getTime() - now < ADMIN_SESSION_TTL_MS - ONE_DAY_MS) {
+      try {
+        await db
+          .update(adminSessionsTable)
+          .set({ expiresAt: adminSessionExpiry(now) })
+          .where(eq(adminSessionsTable.id, session.id));
+      } catch (e) {
+        req.log.warn({ e }, "admin session sliding-extend failed (non-fatal)");
+      }
+    }
+
+    next();
+  } catch (err) {
+    req.log.error({ err }, "Admin auth middleware error");
+    res.status(500).json({ error: "Internal server error" });
   }
-  next();
 }
 
-router.post("/admin/auth", (req, res) => {
-  const { password } = req.body;
-  if (password !== ADMIN_SECRET) {
-    res.status(401).json({ error: "Invalid admin password" });
-    return;
+router.post("/admin/auth", strictLimiter, async (req, res) => {
+  try {
+    const { password } = req.body;
+    if (!passwordMatches(password)) {
+      res.status(401).json({ error: "Invalid admin password" });
+      return;
+    }
+
+    const token = generateAdminToken();
+    await db.insert(adminSessionsTable).values({
+      id: generateId(),
+      token: hashToken(token),
+      expiresAt: adminSessionExpiry(),
+    });
+
+    // Best-effort cleanup of expired sessions so the table doesn't grow
+    // unbounded. Non-fatal — login should still succeed if this fails.
+    db.delete(adminSessionsTable)
+      .where(lt(adminSessionsTable.expiresAt, new Date()))
+      .catch((e) => req.log.warn({ e }, "admin session cleanup failed"));
+
+    res.json({ token });
+  } catch (err) {
+    req.log.error({ err }, "Admin auth error");
+    res.status(500).json({ error: "Internal server error" });
   }
-  const token = generateAdminToken();
-  activeSessions.add(token);
-  res.json({ token });
 });
 
-router.post("/admin/logout", requireAdmin, (req, res) => {
-  const token = req.headers.authorization!.slice(7);
-  activeSessions.delete(token);
-  res.json({ success: true });
+router.post("/admin/logout", requireAdmin, async (req, res) => {
+  try {
+    const token = req.headers.authorization!.slice(7);
+    await db
+      .delete(adminSessionsTable)
+      .where(eq(adminSessionsTable.token, hashToken(token)));
+    res.json({ success: true });
+  } catch (err) {
+    req.log.error({ err }, "Admin logout error");
+    res.status(500).json({ error: "Internal server error" });
+  }
 });
 
 // ---------- Stats ----------
@@ -128,7 +199,8 @@ function formatRestaurant(r: typeof restaurantsTable.$inferSelect) {
     // POS integration
     posType: r.posType || "none",
     posApiEndpoint: r.posApiEndpoint || "",
-    posApiKey: r.posApiKey || "",
+    // Decrypt for the (authenticated) admin edit form; stored encrypted at rest.
+    posApiKey: r.posApiKey ? decryptSecret(r.posApiKey) : "",
     posEnabled: r.posEnabled ?? false,
     createdAt: r.createdAt.toISOString(),
   };
@@ -223,7 +295,7 @@ router.post("/admin/restaurants", requireAdmin, async (req, res) => {
       reviewCount: reviewCount || 0,
       posType: posType || "none",
       posApiEndpoint: posApiEndpoint || null,
-      posApiKey: posApiKey || null,
+      posApiKey: posApiKey ? encryptSecret(posApiKey) : null,
       posEnabled: posEnabled ?? false,
     });
 
@@ -282,7 +354,7 @@ router.patch("/admin/restaurants/:id", requireAdmin, async (req, res) => {
     const { posType, posApiEndpoint, posApiKey, posEnabled } = req.body;
     if (posType !== undefined) (updates as any).posType = posType;
     if (posApiEndpoint !== undefined) (updates as any).posApiEndpoint = posApiEndpoint;
-    if (posApiKey !== undefined) (updates as any).posApiKey = posApiKey;
+    if (posApiKey !== undefined) (updates as any).posApiKey = posApiKey ? encryptSecret(posApiKey) : null;
     if (posEnabled !== undefined) (updates as any).posEnabled = posEnabled;
 
     // Re-geocode only when an address field is actually different from what's stored

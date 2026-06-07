@@ -2,7 +2,6 @@ import { Router } from "express";
 import { db } from "@workspace/db";
 import { menuItemsTable, giftsTable, paymentMethodsTable, usersTable, restaurantsTable } from "@workspace/db/schema";
 import { and, eq } from "drizzle-orm";
-import type { Logger } from "pino";
 import { requireAuth } from "../lib/auth";
 import {
   chargeOffSession,
@@ -11,57 +10,7 @@ import {
   isStripeConfigured,
   retrievePaymentIntent,
 } from "../lib/stripe";
-import {
-  sendPushToUserIfAllowed,
-  sendPushToPhoneIfAllowed,
-  sendSmsToPhoneIfAllowed,
-} from "../lib/notification-prefs";
-
-/**
- * Fire-and-forget recipient SMS + sender/recipient push notifications after a
- * gift has been confirmed `paid`. This is the SINGLE place that announces a
- * non-scheduled gift to the recipient — POST /api/gifts no longer sends any
- * recipient SMS, because a gift in `pending` status hasn't actually been
- * charged yet.
- */
-function announceGiftPaid(opts: {
-  giftId: string;
-  senderUserId: string;
-  senderName: string | null;
-  recipientPhone: string;
-  restaurantName: string;
-  isTab: boolean;
-  log: Logger;
-}) {
-  const { giftId, senderUserId, senderName, recipientPhone, restaurantName, isTab, log } = opts;
-  const downloadUrl = process.env.GIFTLY_DOWNLOAD_URL || "https://giftly.app/download";
-  const giftLink = `https://giftly.app/gift/${giftId}`;
-  const who = senderName || "Someone";
-  const what = isTab
-    ? `is covering your tab at ${restaurantName}`
-    : `sent you a gift at ${restaurantName}`;
-  const smsBody = `${who} ${what} on Giftly! Download the app to claim it: ${downloadUrl} (Gift link: ${giftLink})`;
-
-  void sendSmsToPhoneIfAllowed(recipientPhone, "sms_orderConfirmations", smsBody, log).catch(
-    (err) => log.error({ err, recipientPhone }, "Gift SMS send threw"),
-  );
-  void (async () => {
-    try {
-      await sendPushToUserIfAllowed(senderUserId, "push_orderStatus", {
-        title: "Gift sent! 🎁",
-        body: `Your gift is on its way. They're going to love it.`,
-        data: { type: "gift_sent", giftId },
-      });
-      await sendPushToPhoneIfAllowed(recipientPhone, "push_giftReceived", {
-        title: "You've got a gift! 🎁",
-        body: "Someone special sent you something. Tap to unwrap it.",
-        data: { type: "gift_received", giftId },
-      });
-    } catch (e) {
-      log.warn({ e }, "post-payment push notifications failed");
-    }
-  })();
-}
+import { announceGiftPaid } from "../lib/gift-notifications";
 
 const router = Router();
 
@@ -202,6 +151,9 @@ router.post("/payments/gift/:giftId/payment-intent", requireAuth, async (req, re
         feeAmount: String(gift.feeAmount),
         userId: user.id,
       },
+      // Stable per-gift key so a client retry (network timeout, double tap)
+      // replays the original PaymentIntent instead of creating a duplicate.
+      idempotencyKey: `pi-gift-${giftId}`,
     });
 
     res.json({
@@ -310,7 +262,7 @@ router.post("/payments/gift/:giftId", requireAuth, async (req, res) => {
           .from(restaurantsTable)
           .where(eq(restaurantsTable.id, updated.restaurantId))
           .limit(1);
-        announceGiftPaid({
+        await announceGiftPaid({
           giftId,
           senderUserId: user.id,
           senderName: user.name,
@@ -384,6 +336,9 @@ router.post("/payments/gift/:giftId", requireAuth, async (req, res) => {
             feeAmount: String(gift.feeAmount),
             userId: user.id,
           },
+          // Stable per-gift key: a retried charge for the same gift returns the
+          // original PaymentIntent rather than charging the card twice.
+          idempotencyKey: `charge-gift-${giftId}`,
         });
         if (intent.status !== "succeeded") {
           res.status(402).json({ error: `Payment ${intent.status}`, paymentIntentId: intent.id });

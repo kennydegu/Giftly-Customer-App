@@ -1,9 +1,30 @@
 import { Router } from "express";
 import { db } from "@workspace/db";
-import { giftsTable, restaurantsTable } from "@workspace/db/schema";
-import { eq, or, and, gte } from "drizzle-orm";
+import { giftsTable, restaurantsTable, usersTable } from "@workspace/db/schema";
+import { eq, or, and, ne, inArray } from "drizzle-orm";
+import { requireAuth } from "../lib/auth";
+import { strictLimiter } from "../lib/rate-limit";
 
 const router = Router();
+
+// Merchant endpoints authenticate as a logged-in user (requireAuth) and are
+// scoped to the restaurant(s) that user manages — a restaurant is "managed" by
+// the user whose phone or email matches its merchantPhone/merchantEmail. This
+// is a lightweight merchant-identity model (full per-merchant accounts are a
+// later step); crucially it both powers the in-app merchant screen and prevents
+// one merchant from seeing another restaurant's gifts/revenue.
+async function getMerchantRestaurantIds(user: {
+  phone: string;
+  email: string | null;
+}): Promise<string[]> {
+  const conds = [eq(restaurantsTable.merchantPhone, user.phone)];
+  if (user.email) conds.push(eq(restaurantsTable.merchantEmail, user.email));
+  const rows = await db
+    .select({ id: restaurantsTable.id })
+    .from(restaurantsTable)
+    .where(or(...conds));
+  return rows.map((r) => r.id);
+}
 
 function formatGift(g: typeof giftsTable.$inferSelect, restaurantName?: string) {
   return {
@@ -27,12 +48,23 @@ function formatGift(g: typeof giftsTable.$inferSelect, restaurantName?: string) 
   };
 }
 
-router.get("/merchant/dashboard", async (req, res) => {
+router.get("/merchant/dashboard", requireAuth, async (req, res) => {
   try {
+    const user = (req as any).user as typeof usersTable.$inferSelect;
+    const restaurantIds = await getMerchantRestaurantIds(user);
+    if (restaurantIds.length === 0) {
+      res.status(403).json({ error: "Not a merchant account" });
+      return;
+    }
+
     const today = new Date();
     today.setHours(0, 0, 0, 0);
 
-    const allGifts = await db.select().from(giftsTable);
+    // Only this merchant's restaurants — never the whole table.
+    const allGifts = await db
+      .select()
+      .from(giftsTable)
+      .where(inArray(giftsTable.restaurantId, restaurantIds));
     const pendingGifts = allGifts.filter((g) => g.status === "paid").length;
     const redeemedToday = allGifts.filter(
       (g) => g.status === "redeemed" && g.redeemedAt && g.redeemedAt >= today
@@ -66,32 +98,45 @@ router.get("/merchant/dashboard", async (req, res) => {
   }
 });
 
-router.get("/merchant/gifts", async (req, res) => {
+router.get("/merchant/gifts", requireAuth, async (req, res) => {
   try {
-    const { restaurantId, status } = req.query as { restaurantId: string; status?: string };
-
-    if (!restaurantId) {
-      res.status(400).json({ error: "restaurantId required" });
+    const user = (req as any).user as typeof usersTable.$inferSelect;
+    const restaurantIds = await getMerchantRestaurantIds(user);
+    if (restaurantIds.length === 0) {
+      res.status(403).json({ error: "Not a merchant account" });
       return;
+    }
+
+    const { restaurantId, status } = req.query as { restaurantId?: string; status?: string };
+
+    // If a specific restaurant is requested it must be one the merchant manages;
+    // otherwise list across all of their restaurants.
+    let scopeIds = restaurantIds;
+    if (restaurantId) {
+      if (!restaurantIds.includes(restaurantId)) {
+        res.status(403).json({ error: "Forbidden" });
+        return;
+      }
+      scopeIds = [restaurantId];
     }
 
     let gifts = await db
       .select()
       .from(giftsTable)
-      .where(eq(giftsTable.restaurantId, restaurantId));
+      .where(inArray(giftsTable.restaurantId, scopeIds));
 
     if (status) {
       gifts = gifts.filter((g) => g.status === status);
     }
 
-    const [restaurant] = await db
-      .select()
+    const restaurants = await db
+      .select({ id: restaurantsTable.id, name: restaurantsTable.name })
       .from(restaurantsTable)
-      .where(eq(restaurantsTable.id, restaurantId))
-      .limit(1);
+      .where(inArray(restaurantsTable.id, scopeIds));
+    const nameById = new Map(restaurants.map((r) => [r.id, r.name]));
 
     res.json({
-      gifts: gifts.map((g) => formatGift(g, restaurant?.name)),
+      gifts: gifts.map((g) => formatGift(g, nameById.get(g.restaurantId))),
       total: gifts.length,
     });
   } catch (err) {
@@ -100,14 +145,16 @@ router.get("/merchant/gifts", async (req, res) => {
   }
 });
 
-router.post("/merchant/validate-qr", async (req, res) => {
+router.post("/merchant/validate-qr", strictLimiter, requireAuth, async (req, res) => {
   try {
-    const { qrCode, redemptionCode, restaurantId } = req.body;
-
-    if (!restaurantId) {
-      res.status(400).json({ valid: false, message: "Restaurant ID required" });
+    const user = (req as any).user as typeof usersTable.$inferSelect;
+    const restaurantIds = await getMerchantRestaurantIds(user);
+    if (restaurantIds.length === 0) {
+      res.status(403).json({ valid: false, message: "Not a merchant account" });
       return;
     }
+
+    const { qrCode, redemptionCode } = req.body;
 
     let gift;
     if (qrCode) {
@@ -123,7 +170,8 @@ router.post("/merchant/validate-qr", async (req, res) => {
       return;
     }
 
-    if (gift.restaurantId !== restaurantId) {
+    // The gift must belong to one of the merchant's restaurants.
+    if (!restaurantIds.includes(gift.restaurantId)) {
       const [correct] = await db.select().from(restaurantsTable).where(eq(restaurantsTable.id, gift.restaurantId)).limit(1);
       res.json({
         valid: false,
@@ -155,14 +203,32 @@ router.post("/merchant/validate-qr", async (req, res) => {
       return;
     }
 
-    // Mark as redeemed
-    await db.update(giftsTable).set({
-      status: "redeemed",
-      redeemedAt: new Date(),
-      redemptionMethod: qrCode ? "QR" : "manual",
-    }).where(eq(giftsTable.id, gift.id));
+    // Atomically flip to redeemed only if it isn't already. Doing the guard in
+    // the WHERE clause (instead of the earlier read) closes the race where two
+    // concurrent scans of the same code could both pass the status check and
+    // redeem the gift twice. `returning()` tells us whether we won the race.
+    const [updated] = await db
+      .update(giftsTable)
+      .set({
+        status: "redeemed",
+        redeemedAt: new Date(),
+        redeemedBy: user.id,
+        redemptionMethod: qrCode ? "QR" : "manual",
+      })
+      .where(and(eq(giftsTable.id, gift.id), ne(giftsTable.status, "redeemed")))
+      .returning();
 
-    const [updated] = await db.select().from(giftsTable).where(eq(giftsTable.id, gift.id)).limit(1);
+    if (!updated) {
+      // Lost the race — another redemption landed first.
+      res.json({
+        valid: false,
+        message: "This gift has already been redeemed",
+        alreadyRedeemed: true,
+        gift: formatGift(gift),
+      });
+      return;
+    }
+
     const [restaurant] = await db.select().from(restaurantsTable).where(eq(restaurantsTable.id, gift.restaurantId)).limit(1);
 
     res.json({

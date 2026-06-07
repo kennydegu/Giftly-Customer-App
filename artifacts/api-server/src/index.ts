@@ -1,6 +1,32 @@
 import app from "./app";
 import { logger } from "./lib/logger";
 import { startBirthdayDeliveryScheduler } from "./lib/birthday-delivery";
+import { startNotificationOutboxScheduler } from "./lib/notification-outbox";
+
+// Shared secrets that ship with a weak dev default. In production we refuse to
+// boot if any is missing or still set to its default — otherwise a forgotten
+// env var silently leaves admin/worker/merchant endpoints and QR signing wide
+// open. Each pair is (env var name, dev default it must NOT equal).
+const REQUIRED_PROD_SECRETS: ReadonlyArray<[string, string]> = [
+  ["ADMIN_SECRET", "giftbite-admin-dev"],
+  ["WORKER_SECRET", "giftly-worker-dev"],
+  ["QR_SECRET", "giftbite-qr-secret-dev"],
+];
+
+function assertProductionSecrets(): void {
+  if (process.env.NODE_ENV !== "production") return;
+  const bad = REQUIRED_PROD_SECRETS.filter(
+    ([name, devDefault]) => !process.env[name] || process.env[name] === devDefault,
+  ).map(([name]) => name);
+  if (bad.length > 0) {
+    throw new Error(
+      `Refusing to start in production: the following secrets are unset or using a ` +
+        `known dev default: ${bad.join(", ")}. Set strong values in the environment.`,
+    );
+  }
+}
+
+assertProductionSecrets();
 
 const rawPort = process.env["PORT"];
 
@@ -76,11 +102,14 @@ app.listen(port, (err) => {
   // developers don't need to wire up cron to exercise the worker.
   if (process.env.NODE_ENV !== "production") {
     startBirthdayDeliveryScheduler();
+    // Same dev-only rationale: sweep the SMS outbox in-process so retries work
+    // locally without wiring up cron.
+    startNotificationOutboxScheduler();
   } else {
     logger.info(
-      "Skipping in-process birthday delivery scheduler in production; " +
-        "external scheduled deployment is responsible for triggering " +
-        "POST /api/workers/birthday-delivery once per day.",
+      "Skipping in-process schedulers in production; external scheduled " +
+        "deployments must trigger POST /api/workers/birthday-delivery (daily) " +
+        "and POST /api/workers/process-notifications (every few minutes).",
     );
   }
 });

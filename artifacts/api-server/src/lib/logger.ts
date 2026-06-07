@@ -8,6 +8,14 @@ export const logger = pino({
     "req.headers.authorization",
     "req.headers.cookie",
     "res.headers['set-cookie']",
+    // Belt-and-suspenders: even though handlers shouldn't log request bodies,
+    // scrub credential-bearing fields if a body ever ends up on a log record.
+    "req.body.otp",
+    "req.body.code",
+    "req.body.password",
+    "req.body.token",
+    "*.otp",
+    "*.password",
   ],
   ...(isProduction
     ? {}

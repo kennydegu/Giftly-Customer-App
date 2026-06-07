@@ -323,6 +323,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
   };
 
   const logout = async () => {
+    // Best-effort server-side revocation so the token can't be reused after
+    // logout. Must run before we clear the local token. Never block logout on it.
+    try {
+      await apiPost("/auth/logout", {});
+    } catch {
+      // Offline or already-invalid token — local sign-out still proceeds.
+    }
     setToken(null);
     setUser(null);
     setCart([]);

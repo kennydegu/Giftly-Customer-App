@@ -2,22 +2,25 @@ import { Router } from "express";
 import { db } from "@workspace/db";
 import { usersTable, otpCodesTable, authTokensTable } from "@workspace/db/schema";
 import { eq, and, gt } from "drizzle-orm";
-import { generateToken } from "../lib/auth";
+import { randomInt } from "node:crypto";
+import { generateId, generateToken, hashToken, sessionExpiry, requireAuth } from "../lib/auth";
+import { isE164 } from "../lib/sms";
+import { strictLimiter } from "../lib/rate-limit";
 
 const router = Router();
 
-function generateId(): string {
-  return Date.now().toString(36) + Math.random().toString(36).substr(2, 9);
-}
-
 function generateOtp(): string {
-  return Math.floor(100000 + Math.random() * 900000).toString();
+  // CSPRNG-backed 6-digit code (randomInt is uniform and unbiased).
+  return randomInt(0, 1_000_000).toString().padStart(6, "0");
 }
 
-router.post("/auth/send-otp", async (req, res) => {
+router.post("/auth/send-otp", strictLimiter, async (req, res) => {
   const { phone } = req.body;
-  if (!phone) {
-    res.status(400).json({ success: false, message: "Phone number required" });
+  if (!phone || typeof phone !== "string" || !isE164(phone)) {
+    res.status(400).json({
+      success: false,
+      message: "A valid phone number in E.164 format (e.g. +14155550123) is required",
+    });
     return;
   }
 
@@ -25,10 +28,18 @@ router.post("/auth/send-otp", async (req, res) => {
   const expiresAt = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes
   const id = generateId();
 
+  // Invalidate any prior unused codes for this phone so only the most recent
+  // code is ever valid — narrows the brute-force window alongside rate limiting.
+  await db
+    .update(otpCodesTable)
+    .set({ used: 1 })
+    .where(and(eq(otpCodesTable.phone, phone), eq(otpCodesTable.used, 0)));
+
+  // Store only the hash of the OTP; the plaintext code lives just in the SMS.
   await db.insert(otpCodesTable).values({
     id,
     phone,
-    code: otp,
+    code: hashToken(otp),
     expiresAt,
     used: 0,
   });
@@ -55,13 +66,15 @@ router.post("/auth/send-otp", async (req, res) => {
       req.log.error({ err }, "Twilio send error");
     }
   } else {
-    req.log.info({ phone, otp }, "OTP generated (Twilio not configured, dev mode)");
+    // Never log the OTP itself. In development only, the code is returned in the
+    // response body below so local testing works without a real SMS.
+    req.log.info({ phone }, "OTP generated (Twilio not configured, dev mode)");
   }
 
   res.json({ success: true, message: "OTP sent", ...(process.env.NODE_ENV === "development" ? { otp } : {}) });
 });
 
-router.post("/auth/verify-otp", async (req, res) => {
+router.post("/auth/verify-otp", strictLimiter, async (req, res) => {
   const { phone, otp, name } = req.body;
   if (!phone || !otp) {
     res.status(400).json({ error: "Phone and OTP required" });
@@ -75,7 +88,7 @@ router.post("/auth/verify-otp", async (req, res) => {
     .where(
       and(
         eq(otpCodesTable.phone, phone),
-        eq(otpCodesTable.code, otp),
+        eq(otpCodesTable.code, hashToken(otp)),
         gt(otpCodesTable.expiresAt, now),
         eq(otpCodesTable.used, 0)
       )
@@ -114,14 +127,15 @@ router.post("/auth/verify-otp", async (req, res) => {
     [user] = await db.select().from(usersTable).where(eq(usersTable.id, user.id)).limit(1);
   }
 
-  // Create auth token
+  // Create auth token. The raw token is returned to the client once; only its
+  // hash is persisted so a DB leak can't be replayed as a live session. Expiry
+  // uses the sliding 30-day window (extended on each authenticated request).
   const token = generateToken();
-  const tokenExpiry = new Date(Date.now() + 90 * 24 * 60 * 60 * 1000); // 90 days
   await db.insert(authTokensTable).values({
     id: generateId(),
     userId: user.id,
-    token,
-    expiresAt: tokenExpiry,
+    token: hashToken(token),
+    expiresAt: sessionExpiry(),
   });
 
   const userOut = {
@@ -135,6 +149,21 @@ router.post("/auth/verify-otp", async (req, res) => {
   };
 
   res.json({ token, user: userOut });
+});
+
+// Revoke the caller's session server-side by deleting its token row. The client
+// also clears its local copy; calling this ensures a stolen/retained token
+// can't be reused after logout. requireAuth guarantees the bearer token is
+// present and valid before we delete it.
+router.post("/auth/logout", requireAuth, async (req, res) => {
+  const raw = req.headers.authorization!.slice(7);
+  try {
+    await db.delete(authTokensTable).where(eq(authTokensTable.token, hashToken(raw)));
+    res.json({ success: true });
+  } catch (err) {
+    req.log.error({ err }, "Logout failed");
+    res.status(500).json({ error: "Internal server error" });
+  }
 });
 
 export default router;
